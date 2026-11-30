@@ -1,5 +1,5 @@
 /* radicaltrig.h — Radical Angle Unit (RAU) trigonometry
- * Michael Ledesma (cello-phane@github)  |  Unlicense / Public Domain
+ * (cello-phane@github)  |  Unlicense / Public Domain
  * Desmos: https://www.desmos.com/calculator/gkellct2v2
  *
  * 1 RAU = π/2 rad.  Full circle = 4 RAU.  Integer part = quadrant.
@@ -148,8 +148,3 @@ float rau_atan2_signed_degs(float phi_rau);
 
 #endif /* RADICALTRIG_H */
 
-/* LICENSE — Unlicense / Public Domain
- * This is free and unencumbered software released into the public domain.
- * See <https://unlicense.org> for full terms.
- * Author: Michael Ledesma (cello-phane@github)
- */
