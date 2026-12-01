@@ -168,46 +168,50 @@
 	        <div class="card">
 	            <h2>Radical Angle Unit as: |cross| / (|cross| + |dot|)</h2>
 	            <canvas id="vectorCanvas" width="600" height="400"></canvas>
-	            <div class="panel">
-	                <div>
-	                    <div class="control-group">
-	                        <label for="uLength">u length:</label>
-	                        <input id="uLength" type="range" min="1" max="200" value="120">
-	                        <div class="value" id="uLengthVal">120</div>
-	                    </div>
-	                    <div class="control-group">
-	                        <label for="uAngle">u rotate:</label>
-	                        <input id="uAngle" type="range" min="0.0" max="360.0" step="1.0" value="30.0">
-	                        <div class="value" id="uAngleVal">30°</div>
-	                    </div>
-	                    <div class="control-group">
-	                        <label for="vLength">v length:</label>
-	                        <input id="vLength" type="range" min="1" max="200" value="100">
-	                        <div class="value" id="vLengthVal">100</div>
-	                    </div>
-	                    <div class="control-group">
-	                        <label for="vAngle">v rotate:</label>
-	                        <input id="vAngle" type="range" min="0.0" max="360.0" step="1.0" value="90.0">
-	                        <div class="value" id="vAngleVal">90°</div>
-	                    </div>
-	                </div>
+	           <div class="panel">
+                 <div class="sliders">
+                   <div class="control-group">
+                     <label for="uLength" title="u length"><b class="vec u">u</b><span class="ico" aria-hidden="true">↔</span><span class="txt">length</span></label>
+                     <input id="uLength" type="range" min="1" max="200" value="120">
+                     <div class="value" id="uLengthVal">120</div>
+                   </div>
+                   <div class="control-group">
+                     <label for="uAngle" title="u rotate"><b class="vec u">u</b><span class="ico" aria-hidden="true">↻</span><span class="txt">rotate</span></label>
+                     <input id="uAngle" type="range" min="0" max="360" step="1" value="30">
+                     <div class="value" id="uAngleVal">30°</div>
+                   </div>
+                   <div class="control-group">
+                     <label for="vLength" title="v length"><b class="vec v">v</b><span class="ico" aria-hidden="true">↔</span><span class="txt">length</span></label>
+                     <input id="vLength" type="range" min="1" max="200" value="100">
+                     <div class="value" id="vLengthVal">100</div>
+                   </div>
+                   <div class="control-group">
+                     <label for="vAngle" title="v rotate"><b class="vec v">v</b><span class="ico" aria-hidden="true">↻</span><span class="txt">rotate</span></label>
+                     <input id="vAngle" type="range" min="0" max="360" step="1" value="90">
+                     <div class="value" id="vAngleVal">90°</div>
+                   </div>
+                 </div>
 
-	                <div class="displayProperties">
-	                    <table>
-								<tr>
-	                            <td><label for="wrappedAngle">Wrap Angle Arc</label></td>
-	                            <td><input type="checkbox" id="wrappedAngle" name="wrappedAngle"></td>
-	                        </tr>
-	                        <tr>
-	                            <td><label for="biasAngle">Bias Angle Arc</label></td>
-	                            <td><input type="checkbox" id="biasAngle" name="biasAngle"></td>
-	                        </tr>
-	                        <tr>
-	                            <td><label for="defaultAngle">Between Arc</label></td>
-	                            <td><input type="checkbox" id="defaultAngle" name="defaultAngle"></td>
-	                        </tr>
-	                    </table>
-	                </div>
+                 <div class="displayProperties" role="group" aria-label="Angle arc mode">
+                   <input type="checkbox" id="wrappedAngle" name="wrappedAngle">
+                   <label for="wrappedAngle" title="Wrap angle arc (long way around)">
+                     <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor" fill-opacity=".3" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M12 12 L21 12 A9 9 0 1 1 16.5 4.2 Z"/></svg></span>
+                     <span class="txt">Wrap Angle Arc</span>
+                   </label>
+
+                   <input type="checkbox" id="biasAngle" name="biasAngle">
+                   <label for="biasAngle" title="Bias angle arc">
+                     <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M12 12 L21 12 A9 9 0 0 0 16.5 4.2 Z"/><path d="M13.5 3.5 L16.5 4.2 L15.6 7"/></svg></span>
+                     <span class="txt">Bias Angle Arc</span>
+                   </label>
+
+                   <input type="checkbox" id="defaultAngle" name="defaultAngle">
+                   <label for="defaultAngle" title="Between arc (short way)">
+                     <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor" fill-opacity=".3" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M12 12 L21 12 A9 9 0 0 0 16.5 4.2 Z"/></svg></span>
+                     <span class="txt">Between Arc</span>
+                   </label>
+                 </div>
+               </div>
 	            </div>
 				</div>
 	    </section>
