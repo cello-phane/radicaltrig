@@ -141,21 +141,54 @@ canvas {
   font-family: monospace;
 }
 
-.displayProperties {
-  flex-shrink: 0;
-  width: auto;
-  min-width: 150px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
+/* u / v badges, colors match CANVAS_CONFIG */
+.vec { font-family: monospace; font-weight: 700; }
+.vec.u { color: #ff4444; }
+.vec.v { color: #4444ff; }
+body.dark-mode .vec.v { color: #8a8aff; }
 
-.displayProperties table {
-  width: 100%;
-}
+/* Slider labels: words on desktop, icon on mobile */
+.control-group label { display: inline-flex; align-items: center; gap: 4px; }
+.control-group .ico { display: none; font-size: 16px; line-height: 1; }
 
-.displayProperties td {
-  padding: 4px;
+/* Arc toggles: hidden checkbox + chip-style label */
+.displayProperties { position: relative; }
+.displayProperties input[type=checkbox] {
+  position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none;
+}
+.displayProperties label {
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  cursor: pointer; user-select: none;
+}
+.displayProperties input:checked + label { background: var(--accent); color: #fff; }
+.displayProperties input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 2px; }
+.displayProperties .ico { display: inline-flex; }
+.displayProperties .ico svg { width: 20px; height: 20px; display: block; }
+
+@media (max-width: 600px) {
+  section.active { padding: 12px 8px 24px; }
+  .card { padding: 12px; }
+
+  .panel { flex-direction: column; gap: 6px; padding: 8px; }
+
+  .control-group { gap: 6px; margin: 2px 0; }
+  .control-group label { min-width: 0; flex: 0 0 auto; }
+  .control-group input[type=range] { min-width: 0; height: 32px; } /* easier thumb target */
+  .control-group .ico { display: inline-block; }
+  .value { width: 40px; font-size: 12px; }
+
+  /* visually hide the words but keep them for screen readers */
+  .control-group .txt,
+  .displayProperties .txt {
+    position: absolute; width: 1px; height: 1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+
+  .displayProperties { flex-direction: row; justify-content: space-around; min-width: 0; }
+  .displayProperties label { padding: 8px 14px; }
 }
 
 .controls #paramValue input[type=text] {
