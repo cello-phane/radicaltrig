@@ -77,17 +77,31 @@ function derivMakeWarp11(C1, C2, C3, C4, C5, C6) {
         return v * poly;
     };
 }
-
-const derivWarp11_tier0 = derivMakeWarp11(
-    0.78539816339744830962, // = pi/4, exact
-    0.64607158024987317298,
-    0.63401589172451679138,
-    0.68515350354689586789,
-    0.32501622369042378935,
-    1.51901679307446258196
+function derivMakeWarp12(C1, C2, C3, C4, C5, C6,C7) {
+    return function warp11(t) {
+        const v = t - 0.5;
+        const v2 = v * v;
+        let poly = C7;
+        poly = v2 * poly + C6;
+        poly = v2 * poly + C5;
+        poly = v2 * poly + C4;
+        poly = v2 * poly + C3;
+        poly = v2 * poly + C2;
+        poly = v2 * poly + C1;
+        return v * poly;
+    };
+}
+const derivWarp12_tier1 = derivMakeWarp12(
+      0.78539828866558314,
+      0.64594625770051587,
+      0.63827326697947083,
+      0.62357916420830480,
+      0.75561600946878778,
+      0.079951715963356818,
+      1.8429558690126906,
 );
 
-const derivWarp11_tier1 = derivMakeWarp11(
+const derivWarp11_tier0 = derivMakeWarp11(
     0.7853981633974483, // unchanged from tier 0 — pi/4, exact
     0.6460261721112686,
     0.6346711435786873,
