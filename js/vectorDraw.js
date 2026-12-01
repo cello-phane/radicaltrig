@@ -482,79 +482,68 @@ function initVectorCanvas() {
   // ------------------------
   // INTERACTION
   // ------------------------
-
-  canvas.addEventListener("mousedown", (e) => {
+  // Map a pointer event to canvas-internal coordinates (handles CSS scaling + border)
+  function canvasPoint(e) {
     const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
+    const cs = getComputedStyle(canvas);
+    const bl = parseFloat(cs.borderLeftWidth) || 0;
+    const br = parseFloat(cs.borderRightWidth) || 0;
+    const bt = parseFloat(cs.borderTopWidth) || 0;
+    const bb = parseFloat(cs.borderBottomWidth) || 0;
+    return {
+      x: (e.clientX - rect.left - bl) * (canvas.width / (rect.width - bl - br)),
+      y: (e.clientY - rect.top - bt) * (canvas.height / (rect.height - bt - bb)),
+    };
+  }
 
-    // Get current vector endpoints
-    const u = AppState.section2.u;
-    const v = AppState.section2.v;
+  let active = null; // "u" | "v" | null (local, not the shared `dragging`)
+  canvas.style.touchAction = "none";
 
-    const uEnd = { x: cx + u.x, y: cy + u.y };
-    const vEnd = { x: cx + v.x, y: cy + v.y };
-
-    // Check which vector was clicked
-    const distU = Math.hypot(mx - uEnd.x, my - uEnd.y);
-    const distV = Math.hypot(mx - vEnd.x, my - vEnd.y);
-
-    if (distU < CANVAS_CONFIG.HIT_THRESHOLD) {
-      dragging = "u";
-    } else if (distV < CANVAS_CONFIG.HIT_THRESHOLD) {
-      dragging = "v";
+  canvas.addEventListener("pointerdown", (e) => {
+    const p = canvasPoint(e);
+    const { u, v } = AppState.section2;
+    const dU = Math.hypot(p.x - (cx + u.x), p.y - (cy + u.y));
+    const dV = Math.hypot(p.x - (cx + v.x), p.y - (cy + v.y));
+    const hit = CANVAS_CONFIG.HIT_THRESHOLD;
+    if (dU < hit || dV < hit) {
+      active = dU <= dV ? "u" : "v"; // nearest knob wins if they overlap
+      canvas.setPointerCapture(e.pointerId);
     }
   });
 
-  canvas.addEventListener("mousemove", (e) => {
-    if (!dragging || dragging === "intro") return;
+  canvas.addEventListener("pointermove", (e) => {
+    if (!active) return;
+    const p = canvasPoint(e);
+    const dx = p.x - cx;
+    const dy = p.y - cy;
+    const len = Math.min(200, Math.max(1, Math.hypot(dx, dy)));
+    // canvas Y is down, render() uses y = -len*sin(a), so flip dy here
+    const angleDeg = Math.round((Math.atan2(-dy, dx) * 180 / Math.PI + 360) % 360);
 
-    const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left - cx;
-    const my = e.clientY - rect.top - cy;
-
-    const len = Math.hypot(mx, my);
-    const angleDeg = rauToDeg(
-      RAUConverter.vectorToRAU({ x: mx, y: my }, { x: 1, y: 0 }),
-    );
-
-    if (dragging === "u") {
-      controls.uLength.value = len;
-      controls.uAngle.value = angleDeg;
-      updateValueDisplay("uLengthVal", formatValue(len, 0));
-      updateValueDisplay("uAngleVal", formatValue(angleDeg, 0), "°");
-    } else if (dragging === "v") {
-      controls.vLength.value = len;
-      controls.vAngle.value = angleDeg;
-      updateValueDisplay("vLengthVal", formatValue(len, 0));
-      updateValueDisplay("vAngleVal", formatValue(angleDeg, 0), "°");
-    }
-
+    controls[active + "Length"].value = len;
+    controls[active + "Angle"].value = angleDeg;
+    updateValueDisplay(active + "LengthVal", formatValue(len, 0));
+    updateValueDisplay(active + "AngleVal", formatValue(angleDeg, 0), "°");
     render();
   });
 
-  document.addEventListener("mouseup", () => {
-    if (dragging === "u" || dragging === "v") {
-      dragging = null;
-    }
-  });
-
-  // Control event listeners
-  Object.entries(controls).forEach(([key, control]) => {
-    if (!control) return;
-
-    control.addEventListener("input", (e) => {
-      const val = e.target.value;
-
-      if (key === "uAngle" || key === "vAngle") {
-        updateValueDisplay(key + "Val", val, "°");
-      } else if (key !== "angleMode") {
-        updateValueDisplay(key + "Val", val);
-      }
-
-      render();
+  const endDrag = () => { active = null; };
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+    Object.entries(controls).forEach(([key, control]) => {
+        if (!control) return;
+        control.addEventListener("input", (e) => {
+            const val = e.target.value;
+            if (key === "uAngle" || key === "vAngle") {
+                updateValueDisplay(key + "Val", val, "°");
+            } else if (key !== "angleMode") {
+                updateValueDisplay(key + "Val", val);
+            }
+            render();
+        });
     });
-  });
+  // Let main.js refresh the canvas without re-initializing it
+  window.refreshVectorCanvas = render;
 
   // Initial render
   render();
