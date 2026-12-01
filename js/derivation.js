@@ -112,7 +112,7 @@ const derivWarp11_tier0 = derivMakeWarp11(
 
 const DERIV_WARP = {
     apply(t) {
-        return 0.5 + (DERIV_WARP_QUALITY === 1 ? derivWarp11_tier1(t) : derivWarp11_tier0(t));
+        return 0.5 + (DERIV_WARP_QUALITY === 1 ? derivWarp12_tier1(t) : derivWarp11_tier0(t));
     }
 };
 
