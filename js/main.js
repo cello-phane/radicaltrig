@@ -25,8 +25,8 @@ const AppState = {
 
   // UI settings
   ui: {
-    precision: 6,
-    maxPrecision: 7,
+    precision: 7,
+    maxPrecision: 10,
     angleMode: "between",
     angleWrapMode: false,
     biasMode: false,
@@ -52,8 +52,8 @@ const AppState = {
 
 const CONFIG = {
   PRECISION_MIN: 0,
-  PRECISION_MAX: 7,
-  PRECISION_DEFAULT: 6,
+  PRECISION_MAX: 10,
+  PRECISION_DEFAULT: 7,
   FONT_SIZE_MIN: 8,
   FONT_SIZE_DEFAULT: 13,
 };
