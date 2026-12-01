@@ -435,6 +435,17 @@
                     with no warp and no sqrt at all. Both float32-class.
                 </p>
                 <div id="sincos_compare" class="plot"></div>
+                <p class="section-sub" style="margin-top: 14px">
+                    <b>rau_tanf</b> uses the same float32 warp (§1) but needs
+                    no normalise step: tan = w/(1−w), the √ cancels. The sign
+                    is the quadrant parity, and denominators below 1e-6 are
+                    clamped as in <code>radicaltrig.c</code>. The error curve
+                    is |err| / max(1, |tan|), since absolute error is
+                    meaningless as tan diverges; the curve is clipped to
+                    |tan| ≤ 20 and sampled off the poles.
+                </p>
+                <div id="tan_compare" class="plot"></div>
+                <div id="tan_errstat" class="err-stat"></div>
             </section>
 
             <!-- ===================== ERF ===================== -->
@@ -568,7 +579,10 @@
                     visibly here. The reflection
                     formula uses a dedicated <code>sinpi</code> kernel rather
                     than <code>rauSinCos</code>, so that sin(πz) stays
-                    relatively accurate near the poles. Deliberately has no
+                    relatively accurate near the poles (setting
+                    <code>GAMMA_SINPI_SOURCE = "warp"</code> routes it through
+                    the 7-term warp instead; the near-pole table under the
+                    reflection checks shows what that costs). Deliberately has no
                     "if integer, return factorial(n-1)" shortcut: that shortcut
                     returns an exact value using no RKT math at all, which
                     would look like zero error while testing nothing. The
@@ -702,7 +716,8 @@
             const LN2 = 0.6931471805599453;
 
             // Warp: 7-coefficient endpoint-pinned set, w = 0.5 + v*P(v^2),
-            // v = t - 0.5 (same values as sincos_rau.asm .coef0-.coef6).
+            // v = t - 0.5 (same values as sincos_rau.asm .coef0-.coef6 and as
+            // rau_warpf_tier2 / RAU_WARP_QUALITY 2 in radicaltrig.c).
             const WC = [
                 0.78539828866558314, 0.64594625770051587, 0.63827326697947083,
                 0.62357916420830480, 0.75561600946878778,
@@ -939,6 +954,25 @@
                 return [c, s]; // [cos, sin]
             }
 
+            // rauTan(phi): phi in RAU. Mirrors rau_tanf in radicaltrig.c: same
+            // warp (§1) as sin/cos, but tan = w/(1-w) -- the sqrt cancels, so
+            // there is no normalise step. Quadrant parity (qi & 1) gives the
+            // sign; denominators below 1e-6 are clamped (pole magnitude).
+            function rauTan(phi) {
+                const neg = phi < 0 || Object.is(phi, -0);
+                const ax = Math.abs(phi);
+                const m = ax - 4 * Math.floor(ax * 0.25);
+                const qi = Math.floor(m);
+                let w = warp(m - qi);
+                if (qi & 1) w = f32(1 - w);
+                let den = f32(1 - w);
+                if (den < 1e-6) den = 1e-6;
+                let r = f32(w / den);
+                if (qi & 1) r = -r;
+                if (neg) r = -r;
+                return r;
+            }
+
             // sincos_apulsoft -- apulSoft's root-factored minimax sin/cos,
             // Estrin-scheme evaluation. No warp, no reflect, no sqrt: the
             // roots at ±π (sin) and ±π/2 (cos) are factored directly into
@@ -1035,6 +1069,25 @@
                 return n & 1 ? -r : r;
             }
 
+            // sin(pi*z) through the 7-term warp pipeline (rauSinCos, §1/§2):
+            // z = n + f, |f| <= 1/2, RAU phase = 2f. Matches rktSinPiZ away
+            // from the zeros of sin, but the warp has ~3e-8 ABSOLUTE error
+            // (0.5 + v*P cancels as t -> 0), so relative error grows like
+            // 1/|f| approaching a pole: ~5e-5 at |f| = 1e-4, ~4e-3 at 1e-6.
+            function rktSinPiWarp(z) {
+                const n = Math.round(z);
+                const s = rauSinCos(2 * (z - n))[1];
+                return n & 1 ? -s : s;
+            }
+
+            // Which sin(pi*z) rktGamma's reflection uses: "kernel" (rktSinPiZ,
+            // uniformly ~1e-7 relative, the default) or "warp" (rktSinPiWarp).
+            // The near-pole line under the reflection table compares the two.
+            let GAMMA_SINPI_SOURCE = "kernel";
+            function gammaSinPi(z) {
+                return GAMMA_SINPI_SOURCE === "warp" ? rktSinPiWarp(z) : rktSinPiZ(z);
+            }
+
             function rktPow(x, y) {
                 return expPoly(y * lnNa(x));
                 // return expPoly(y * Math.log(x));
@@ -1052,7 +1105,7 @@
                 if (z === 0) return Object.is(z, -0) ? -Infinity : Infinity;
                 if (z < 0 && z === Math.floor(z)) return NaN;
                 if (z < 0.5) {
-                    return Math.PI / (rktSinPiZ(z) * rktGamma(1 - z, depth + 1));
+                    return Math.PI / (gammaSinPi(z) * rktGamma(1 - z, depth + 1));
                 }
                 z -= 1;
                 const A = lanczosSum(z);
@@ -1702,6 +1755,63 @@
                     `rau: ${maxRkt.toExponential(2)} · apulsoft: ${maxAp.toExponential(2)}`;
             }
 
+            // ---- §2b tan ----
+            function renderTanPlot() {
+                const xs = [],
+                    yTrue = [],
+                    yRkt = [],
+                    yErr = [];
+                const N = 600;
+                let maxErr = 0,
+                    maxRel = 0;
+                for (let i = 0; i < N; i++) {
+                    // half-step offset keeps samples off the exact poles
+                    const rad = (2 * Math.PI * (i + 0.5)) / N;
+                    const t = Math.tan(rad);
+                    const p = rauTan(rad * (2 / Math.PI));
+                    const e = Math.abs(p - t) / Math.max(1, Math.abs(t));
+                    maxErr = Math.max(maxErr, e);
+                    if (Math.abs(t) > 1e-3) {
+                        maxRel = Math.max(maxRel, Math.abs(p - t) / Math.abs(t));
+                    }
+                    xs.push(rad);
+                    // null breaks the line at the poles
+                    const clip = Math.abs(t) > 20;
+                    yTrue.push(clip ? null : t);
+                    yRkt.push(clip ? null : p);
+                    yErr.push(e + 1e-12);
+                }
+                Plotly.newPlot(
+                    "tan_compare",
+                    [
+                        {
+                            x: xs,
+                            y: yTrue,
+                            name: "tan(x)",
+                            line: { width: 2, color: COLORS.text },
+                        },
+                        {
+                            x: xs,
+                            y: yRkt,
+                            name: "rau_tanf",
+                            line: { width: 1.6, color: COLORS.teal, dash: "dot" },
+                        },
+                        {
+                            x: xs,
+                            y: yErr,
+                            name: "|err| / max(1,|tan|)",
+                            yaxis: "y2",
+                            line: { width: 1, color: COLORS.coral },
+                        },
+                    ],
+                    baseLayout({ yaxis: { range: [-8, 8], gridcolor: COLORS.rule, zerolinecolor: COLORS.rule, color: COLORS.mute, linecolor: COLORS.rule } }),
+                    PLOT_CONFIG,
+                );
+                document.getElementById("tan_errstat").innerHTML =
+                    `max |err| / max(1,|tan|): <span class="num">${maxErr.toExponential(2)}</span>` +
+                    ` · max relative error where |tan| > 1e-3: <span class="num">${maxRel.toExponential(2)}</span>`;
+            }
+
             // ---- §3 erf ----
             function renderErfPlot() {
                 const xs = [],
@@ -1950,6 +2060,32 @@
                     table += `  ${z.toFixed(1).padStart(5)}   ${out.toExponential(6).padStart(15)}   ${ref.toExponential(6).padStart(15)}   ${rel.toExponential(2)}\n`;
                 }
                 table += `\n  max relative error (reflection domain): ${maxNegErr.toExponential(2)}`;
+
+                // Near-pole check: the spot-checks above all sit >= 0.2 from a
+                // pole, where the two sin(pi z) sources agree. Close to a pole
+                // they do not, so compare both at |z - n| = 1e-4 and 1e-6,
+                // n = -1..-15. Active source: GAMMA_SINPI_SOURCE.
+                const savedSrc = GAMMA_SINPI_SOURCE;
+                const nearPole = (src, d) => {
+                    GAMMA_SINPI_SOURCE = src;
+                    let worst = 0;
+                    try {
+                        for (let n = 1; n <= 15; n++) {
+                            for (const z of [-n + d, -n - d]) {
+                                const ref = gammaRef(z);
+                                worst = Math.max(worst, Math.abs(rktGamma(z) - ref) / Math.abs(ref));
+                            }
+                        }
+                    } finally {
+                        GAMMA_SINPI_SOURCE = savedSrc;
+                    }
+                    return worst;
+                };
+                table += `\n\n  near a pole (z = -n ± d, n = 1..15), max rel. error   [active: ${savedSrc}]\n`;
+                table += "              sinpi kernel     7-term warp\n";
+                for (const d of [1e-4, 1e-6]) {
+                    table += `  d = ${d.toExponential(0)}   ${nearPole("kernel", d).toExponential(2).padStart(10)}      ${nearPole("warp", d).toExponential(2).padStart(10)}\n`;
+                }
                 document.getElementById("gamma_reflection_table").textContent = table;
             }
 
@@ -2028,6 +2164,7 @@
                 renderThesis();
                 renderWarpPlot();
                 renderSincosPlot();
+                renderTanPlot();
                 renderErfPlot();
                 renderErfinvPlot();
                 renderErfinvSPPlot();
