@@ -2,47 +2,16 @@
  * (cello-phane@github)  |  Unlicense / Public Domain
  * Desmos: https://www.desmos.com/calculator/gkellct2v2
  *
- * 1 RAU = π/2 rad.  Full circle = 4 RAU.  Integer part = quadrant.
- * Diagonal ratio w = sin/(sin+cos) ∈ [0,1] parameterises one quadrant.
+ * 1 RAU = pi/2 rad, full circle = 4 RAU, integer part = quadrant.
+ * degrees -> RAU: deg / 90.0f     radians -> RAU: rad * (2.0f / M_PI)
  *
- * degrees → RAU:  phi = deg  / 90.0f
- * radians → RAU:  phi = rad  * (2.0f / M_PI)
+ * Compile-time options:
+ *   RAU_ATAN_QUALITY  0 f16 (~1.2e-4), 1 hsp (~1.7e-5), 2 precise (~3.6e-7, default)
+ *   RAU_WARP_QUALITY  2 v3 (default), 1 v2, 0 original; all callable directly below
+ *   NON_UNIFORM_VEL   0 arc-uniform (default), 1 raw diagonal
  *
- * RAU_ATAN_QUALITY (compile-time, default 2):
- *   0 = f16     ~1.18e-4 RAU   4 terms
- *   1 = hsp     ~1.67e-5 RAU   5 terms
- *   2 = precise ~3.62e-7 RAU   7 terms
- *
- * NON_UNIFORM_VEL (compile-time, default 0):
- *   0 = warp applied — arc-uniform, π/2 per RAU
- *   1 = raw diagonal  — no warp, non-uniform arc speed
- *   runtime blend: rau_sincos_mf(phi, M, s, c)  M∈[0,1]
- *
- * RAU_WARP_QUALITY (compile-time, default 1):
- *   1 = v2        (default) — constrained minimax refit, C1 still
- *                   exactly π/4, end-to-end sin/cos max err 1.246e-7
- *                   RAU (double precision) / 2.372e-7 (measured on real
- *                   float32 hardware, ~2.7x tighter than tier 0 there).
- *                   Validated: compiled and run on real x86 float32,
- *                   cross-checked against an independent LP/mpmath
- *                   derivation and against a reference Desmos
- *                   construction.
- *   0 = original  — end-to-end sin/cos max err 5.472e-7 RAU. Kept for
- *                   anyone who specifically wants the older fit.
- *   rau_warpf_orig() and rau_warpf_v2() are both callable directly
- *   regardless of this define, for A/B testing.
- *
- * Accuracy:
- *   rau_sincosf       ~1e-7 float32 (rounding level) with RAU_WARP_QUALITY=2 (default; 6.9e-9 in double);
- *                     1.246e-7 double / 2.37e-7 float32 with =1; 5.472e-7 with =0
- *   rau_tanf          7.73e-6   float16  (pole sign unreliable near ±90°)
- *   rau_r_arctanf     ~1e-15    exact rational
- *   rau_r_arcsinf     ~1e-14    algebraic
- *   rau_r_arccosf     ~1e-14    algebraic
- *   rau_invpolyf      ~1.05e-4  approximate warp inverse
- *   rau_atan2f        ~3.62e-7  float32 (at default quality)
- *
- * Inverse functions accept int *err — set non-zero on invalid input, pass NULL to ignore.
+ * Accuracy (float32, absolute): sincos ~1.5e-7, atan2 ~3.6e-7, tan ~7.7e-6.
+ * Inverse functions take int *err (non-zero on invalid input; NULL to ignore).
  */
 
 #ifndef RADICALTRIG_H
@@ -66,81 +35,58 @@ extern "C" {
 
 /* ── §1 Forward ───────────────────────────────────────────────────────────── */
 
-/* Warp polynomial: linear t ∈ [0,1] → arc-uniform w ∈ [0,1].
- * Dispatches to tier 0 or v2 per RAU_WARP_QUALITY (default: v2). Warp-
- * space max err (v2, default): see rau_warpf_v2 below. Tier selectable
- * at compile time via RAU_WARP_QUALITY — see top of file. */
+/* Warp: t in [0,1] -> arc-uniform w. rau_warpf follows RAU_WARP_QUALITY. */
 float rau_warpf(float t);
-
-/* Original tier of the warp polynomial: Remez minimax over full [0,1],
- * C1 = π/4 exact. Warp-space max err: 5.168e-7 (verified against target
- * w=sin/(sin+cos) via mpmath, 50-digit precision). Always callable
- * directly, independent of RAU_WARP_QUALITY. */
 float rau_warpf_orig(float t);
-
-/* v2 tier of the warp polynomial (the default as of RAU_WARP_QUALITY=1):
- * constrained minimax refit (C1 still exactly π/4, C2..C6 re-solved via
- * linear programming). ~4.4x tighter end-to-end sin/cos accuracy than
- * the original tier in double precision (1.246e-7 vs 5.472e-7), ~2.7x
- * tighter as actually compiled on float32 (2.372e-7 vs 6.362e-7).
- * Always callable directly, independent of RAU_WARP_QUALITY. */
 float rau_warpf_v2(float t);
-float rau_warpf_v3(float t);   /* tier 2: degree-13 odd warp, default */
+float rau_warpf_v3(float t);
 
-/* Simultaneous sin and cos from RAU angle. Single warp + single sqrt.
- * Prefer over separate rau_sinf/rau_cosf when both outputs are needed. */
 void  rau_sincosf(float phi, float *sin_out, float *cos_out);
-
-/* sin and cos from RAU angle — wrappers around rau_sincosf. */
 float rau_sinf(float phi);
 float rau_cosf(float phi);
 
-/* tan from RAU angle. sqrt cancels in w/(1-w) — no sqrt required.
- * Pole clamp at ±90°/±270°: returns ±1e6, sign may be wrong near boundary. */
+/* Pole clamped at +-1e6; sign unreliable near the pole. */
 float rau_tanf(float phi);
 
-/* Morphable sincos: M=0 raw diagonal, M=1 arc-uniform, M∈(0,1) blend. */
+/* M is currently unused. */
 void  rau_sincos_mf(float phi, float M, float *sin_out, float *cos_out);
+
+/* Relative accuracy (~3e-7) next to zeros; ~1.4x the cost. rau_tanf_rel has a true pole. */
+void  rau_sincosf_rel(float phi, float *sin_out, float *cos_out);
+float rau_tanf_rel(float phi);
+
+/* Exact RAU reduction + libc sinf/cosf: relative accuracy (~1.4e-7), libc speed and bits.
+ * Not for SIMD/FPGA/WASM or bit-reproducible code. NaN/inf in -> NaN out. */
+void  rau_sincosf_libm(float phi, float *sin_out, float *cos_out);
 
 /* ── §2 Inverse ───────────────────────────────────────────────────────────── */
 
 float rau_invdiagonal_from_ratio(float ry, float rx);
 float rau_invdiagonal_from_ratio_quotient(float ry_over_rx);
 
-/* Exact rational arctan: w = |ry/rx| / (1 + |ry/rx|) ∈ [0,1].
- * Returns first-quadrant diagonal coordinate. No approximation. */
+/* w = |ry/rx| / (1 + |ry/rx|) in [0,1]. Exact. */
 float rau_r_arctanf(float ry, float rx, int *err);
 
-/* Algebraic arcsin from sin value → w ∈ [0,1].
- * Singularity at sin = ±1/√2 (45°): returns 0.5 exactly. */
+/* First-quadrant w from sin / cos; returns 0.5 at +-1/sqrt(2). */
 float rau_r_arcsinf(float s, int *err);
-
-/* Algebraic arccos from cos value → w ∈ [0,1].
- * Singularity at cos = ±1/√2 (45°): returns 0.5 exactly. */
 float rau_r_arccosf(float c, int *err);
 
-/* Approximate inverse of rau_warpf: w ∈ [0,1] → t ∈ [0,1).
- * Accuracy set by RAU_ATAN_QUALITY. Max err at default: ~3.62e-7 RAU. */
+/* Approximate inverse of rau_warpf: w in [0,1] -> t in [0,1]. */
 float rau_invpolyf(float w, int *err);
 
-float rau_arcsinf(float ry);
-float rau_arccosf(float rx);
+float rau_arcsinf(float ry);   /* [-1,1] */
+float rau_arccosf(float rx);   /* [0,2]  */
 
-/* Four-quadrant phase recovery → RAU ∈ [0,4). Analogous to atan2(y,x).
- * 0=+x, 1=+y, 2=-x, 3=-y. NaN input → err=1. */
+/* Four-quadrant: RAU in [0,4); 0=+x, 1=+y, 2=-x, 3=-y. */
 float rau_atan2f(float y, float x, int *err);
 
-/* Principal-value arctan → RAU ∈ [-1,+1]. Analogous to atan(x)/(π/2).
- * ±inf → ±1. NaN → err=1. Preserves signed zero. */
+/* RAU in [-1,1]; +-inf -> +-1; preserves signed zero. */
 float rau_atanf(float x, int *err);
 
-/* ── §3 Conversion helpers ────────────────────────────────────────────────── */
+/* ── §3 Conversion ────────────────────────────────────────────────────────── */
 
-/* Wrap unsigned atan2 result [0,4) to signed (−π, +π] radians. */
-float rau_atan2_signed_radians(float phi_rau);
-
-/* Wrap unsigned atan2 result [0,4) to degrees [0°, 360°). */
-float rau_atan2_signed_degs(float phi_rau);
+float rau_atan2_signed_radians(float phi_rau);   /* [0,4) -> (-pi, pi] */
+float rau_atan2_signed_degs(float phi_rau);      /* [0,4) -> [0, 360)  */
 
 #ifdef __cplusplus
 }
@@ -148,3 +94,4 @@ float rau_atan2_signed_degs(float phi_rau);
 
 #endif /* RADICALTRIG_H */
 
+/* Unlicense / Public Domain — <https://unlicense.org> */
