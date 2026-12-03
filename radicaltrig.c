@@ -1,6 +1,8 @@
 #include "radicaltrig.h"
 #include <math.h>
 #include <immintrin.h>
+#include <stdint.h>
+#include <string.h>
 
 // RAU trig. 1 RAU = pi/2 rad, full circle = 4 RAU. Build with -mfma for the fused path.
 // NON_UNIFORM_VEL 1 = raw diagonal projection (no warp); 0 = arc-uniform.
@@ -18,6 +20,10 @@
 #define RT_FMAF(a, b, c) fmaf((a), (b), (c))
 #else
 #define RT_FMAF(a, b, c) ((a) * (b) + (c))
+#endif
+
+#ifndef Uint32
+#define Uint32 uint32_t
 #endif
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -332,7 +338,7 @@ float rau_r_arcsinf(float s, int *err) {
     float sy2   = s * s;
     float denom = 2.0f * sy2 - 1.0f;
     if (fabsf(denom) < 1e-10f) return 0.5f;
-    float disc = sqrtf(max(sy2 * (1.0f - sy2), 0.0f));
+    float disc = sqrtf(fmax(sy2 * (1.0f - sy2), 0.0f));
     return fabsf((sy2 - disc) / denom);
 }
 
@@ -346,7 +352,7 @@ float rau_r_arccosf(float c, int *err) {
     float cx2   = c * c;
     float denom = 2.0f * cx2 - 1.0f;
     if (fabsf(denom) < 1e-10f) return 0.5f;
-    float disc = sqrtf(max(cx2 * (1.0f - cx2), 0.0f));
+    float disc = sqrtf(fmax(cx2 * (1.0f - cx2), 0.0f));
     return fabsf((cx2 - 1.0f + disc) / denom);
 }
 
