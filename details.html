@@ -41,6 +41,7 @@
   --lblue: #eef2fa;
   --lgrn:  #eef8f0;
   --fs-scale: 1;
+  --fig-bg: #ffffff;
 }
 html[data-theme="dark"] {
   --ink:   #e8e6e0;
@@ -59,6 +60,7 @@ html[data-theme="dark"] {
   --lpur:  #241f33;
   --lblue: #1a2436;
   --lgrn:  #1a2c22;
+  --fig-bg: #0d1117;
 }
 *{box-sizing:border-box;margin:0;padding:0;}
 html{font-size:calc(15px * var(--fs-scale));}
@@ -397,6 +399,41 @@ html[data-theme="dark"] svg [style*="stroke: #1a1a24"] {
   font-size:.62rem;color:var(--gold);
   min-width:1.4rem;padding-top:.2rem;flex-shrink:0;
 }
+
+/* ── §2 interactive figures ── */
+.ix-cols{align-items:start;}
+.ix{touch-action:none;user-select:none;-webkit-user-select:none;}
+.ix.drag{cursor:crosshair;}
+.ix .axis{stroke:var(--rule);stroke-width:1;}
+.ix .ring{fill:none;stroke:var(--teal);stroke-width:1.5;opacity:.55;}
+.ix .dia{fill:var(--lpur);fill-opacity:.7;stroke:var(--pur);stroke-width:1.5;}
+.ix .ray{stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3;opacity:.5;}
+.ix .arc{fill:none;stroke:var(--teal);stroke-width:4;stroke-linecap:round;}
+.ix .walk{fill:none;stroke:var(--pur);stroke-width:4;stroke-linecap:round;stroke-linejoin:round;}
+.ix .dot-a{fill:var(--teal);stroke:var(--fig-bg);stroke-width:2;}
+.ix .dot-d{fill:var(--pur);stroke:var(--fig-bg);stroke-width:2;}
+.ix .wedge{stroke:var(--teal);stroke-width:1;opacity:.55;}
+.ix .bar-a{fill:var(--teal);}
+.ix .bar-d{fill:var(--pur);}
+.ix text{fill:var(--ghost);}
+.ix text.t-a{fill:var(--teal);}
+.ix text.t-d{fill:var(--pur);}
+.ix text.t-b{font-weight:500;}
+.fig-ctl{padding:.55rem .8rem .5rem;border-top:1px solid var(--rule);}
+.ctl{display:flex;justify-content:space-between;font-family:'Martian Mono',monospace;font-size:.62rem;color:var(--ghost);margin:.15rem 0 .25rem;}
+.ctl-range{width:100%;accent-color:var(--gold);display:block;}
+.seg{display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.45rem;}
+.seg button{background:transparent;border:1px solid var(--rule);border-radius:99px;padding:.25rem .65rem;cursor:pointer;color:var(--ghost);font-family:'Martian Mono',monospace;font-size:.6rem;}
+.seg button[aria-pressed="true"]{border-color:var(--gold);color:var(--gold);}
+.fig-note{font-family:'Martian Mono',monospace;font-size:.6rem;color:var(--ghost);padding:.45rem .8rem;margin:0;border-top:1px solid var(--rule);}
+.read{display:grid;grid-template-columns:auto 1fr;gap:.3rem 1rem;font-family:'Martian Mono',monospace;font-size:.66rem;line-height:1.4;}
+.read dt{color:var(--ghost);}
+.read dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;}
+.read .d{color:var(--pur);}
+.read .a{color:var(--teal);}
+.read .g{color:var(--gold);}
+.read hr{grid-column:1/-1;margin:.15rem 0;border-top:1px dashed var(--rule);}
+.box .ctl-note{font-size:.85rem;color:var(--ghost);margin:.5rem 0 0;}
 </style>
 </head>
 <body>
@@ -418,7 +455,7 @@ html[data-theme="dark"] svg [style*="stroke: #1a1a24"] {
 <!-- ══ §1 THE PRIMITIVE ══════════════════════════════════════════════ -->
 <h2><span class="sec-num">§1</span>The One Primitive</h2>
 
-<p>Everything in the RAU system is a specialization of a single operation: projecting a point on the unit-square diagonal onto the unit circle. The parameter <strong>w</strong> measures how far along that diagonal you are. The projection gives <strong>(cos, sin)</strong> as pure ratios — no transcendental evaluation needed.</p>
+<p>Everything in the RAU system is a specialization of a single operation: projecting a point on the unit-square diagonal onto the unit circle. The parameter <strong>w</strong> measures how far along that diagonal you are. The projection gives <strong>(cos, sin)</strong> as pure ratios — no transcendental evaluation needed. The warp only moves the point along the diagonal so that equal steps in t become equal steps of angle (§2).</p>
 
 <figure class="diagram">
 <svg viewBox="0 0 760 320" xmlns="http://www.w3.org/2000/svg" font-family="Martian Mono, monospace">
@@ -509,15 +546,84 @@ html[data-theme="dark"] svg [style*="stroke: #1a1a24"] {
 </figure>
 
 <div class="formula">
-w        = 0.5 + P_w(t−½)          <span class="c">← warp,  t−½</span><br>
+w        = 0.5 + P_w(t−½)          <span class="c">← ≈ sin u/(sin u+cos u),  u = t·π/2  (§2)</span><br>
 D        = (1−w)² + w²             <span class="c">← always in [½,1]</span><br>
 cos(φ)   = <span class="hi">(1−w) / √D</span>         <span class="c">← x component</span><br>
 sin(φ)   = <span class="hi">w / √D</span>              <span class="c">← y component</span>
 </div>
 <!-- The page break occurs right here -->
 <div class="page-break"></div>
-<!-- ══ §2 FOUR QUADRANTS ═══════════════════════════════════════════════ -->
-<h2><span class="sec-num">§2</span>Four Quadrants — the Full Period</h2>
+<!-- ══ §2 DIAGONAL STEPS vs ARC STEPS ═════════════════════════════════ -->
+<h2><span class="sec-num">§2</span>Diagonal Steps vs Arc Steps</h2>
+
+<p>Fig 1 cuts the same quarter turn two ways: equal steps along the diagonal, and equal steps along the arc. A ray from the centre joins a point on one to a point on the other. The warp is that join written as a function, and in plain trigonometry it is one line:</p>
+
+<div class="formula">
+w(t)  = sin u / (sin u + cos u)      <span class="c">← u = t·π/2, exact; P_w is a fit of this</span><br>
+tan u = w / (1 − w)                  <span class="c">← exact, one divide</span><br>
+w     = |y| / (|x| + |y|)            <span class="c">← from any point (x, y): r_arctan, §7</span>
+</div>
+
+<p>So <strong>w</strong> is where the ray at angle u crosses the diagonal, the <em>dangent</em> of u. The forward path goes angle → crossing → circle, and the inverse goes circle → crossing → angle. Only the step between angle and crossing needs a polynomial.</p>
+
+<h3>The warp, checked against trigonometry</h3>
+<div class="cols ix-cols">
+  <div class="box box-pur">
+    <span class="box-label">angle u inside Q0</span>
+    <label class="ctl" for="uSl"><span>u</span><span id="uOut">30°</span></label>
+    <input class="ctl-range" id="uSl" type="range" min="0" max="90" step="1" value="30">
+    <p class="ctl-note">t = u / 90°. P_w(t) should match the exact w, and w/(1−w) should match tan u.</p>
+  </div>
+  <div class="box box-gold"><dl class="read" id="readU"></dl></div>
+</div>
+
+<h3>One ray, two positions</h3>
+<div class="cols ix-cols">
+  <figure class="diagram">
+    <svg class="ix drag" id="sAim" viewBox="0 0 340 340" xmlns="http://www.w3.org/2000/svg" font-family="Martian Mono, monospace" role="img" aria-label="A circle and a diagonal square around the same centre. A dashed ray meets the circle at a teal dot and the diagonal at a purple dot; a teal arc and a purple path show how far each has travelled from the start.">
+      <g id="sAimG"></g>
+    </svg>
+    <div class="fig-ctl">
+      <label class="ctl" for="aimSl"><span>direction</span><span id="aimOut">36°</span></label>
+      <input class="ctl-range" id="aimSl" type="range" min="0" max="359" step="1" value="36">
+    </div>
+    <figcaption>Fig 2 — Drag to aim. Purple walks the diagonal, teal walks the arc; both stop on the same ray</figcaption>
+  </figure>
+  <div class="box box-gold"><dl class="read" id="readAim"></dl></div>
+</div>
+
+<h3>Equal on one side, uneven on the other</h3>
+<div class="cols ix-cols">
+  <figure class="diagram">
+    <svg class="ix" id="sPart" viewBox="0 0 340 340" xmlns="http://www.w3.org/2000/svg" font-family="Martian Mono, monospace" role="img" aria-label="A circle and a diagonal cut into equal slices on one of them, with rays joining each slice point to the other shape.">
+      <g id="sPartG"></g>
+    </svg>
+    <div class="fig-ctl">
+      <div class="seg" role="group" aria-label="Which side is cut evenly">
+        <button type="button" id="modeD" aria-pressed="true">equal on diagonal</button>
+        <button type="button" id="modeA" aria-pressed="false">equal on arc</button>
+      </div>
+      <label class="ctl" for="nSl"><span>slices per turn</span><span id="nOut">32</span></label>
+      <input class="ctl-range" id="nSl" type="range" min="16" max="128" step="8" value="32">
+    </div>
+    <figcaption>Fig 3 — Equal steps on one shape, carried along rays to the other</figcaption>
+  </figure>
+  <figure class="diagram">
+    <svg class="ix" id="sBar" viewBox="0 0 340 190" xmlns="http://www.w3.org/2000/svg" font-family="Martian Mono, monospace" role="img" aria-label="Bar chart of step size on the uneven side, for the slices in Q0.">
+      <g id="sBarG"></g>
+    </svg>
+    <p class="fig-note" id="barNote"></p>
+    <figcaption>Fig 4 — Step size on the uneven side, Q0 only</figcaption>
+  </figure>
+</div>
+
+<p>Equal diagonal steps land on the arc compressed near the axes and spread out on the diagonal, up to 2 : 1. Equal arc steps do the mirror image on the diagonal. The warp is the second picture written as a function, and the 2 : 1 is the 1 → 2 → 1 rate curve of §4.</p>
+
+<!-- The page break occurs right here -->
+<div class="page-break"></div>
+
+<!-- ══ §3 FOUR QUADRANTS ═══════════════════════════════════════════════ -->
+<h2><span class="sec-num">§3</span>Four Quadrants — the Full Period</h2>
 
 <p>The period is <strong>4 RAU = 360°</strong>. One unit per quadrant. Integer boundaries land exactly on the four cardinal points. Odd quadrants Q1 and Q3 reverse the warp direction — <em>w → 1−w</em> — which is both the forward rule and the inverse rule.</p>
 
@@ -569,25 +675,25 @@ sin(φ)   = <span class="hi">w / √D</span>              <span class="c">← y 
     <text x="0" y="12" font-size="11" fill="#b8b2a4" letter-spacing="2">QUADRANT RULES</text>
     <!-- table rows -->
     <g transform="translate(0,28)">
-      <rect width="340" height="28" fill="#eef2fa" rx="2"/>
+      <rect width="320" height="28" fill="#eef2fa" rx="2"/>
       <text x="8"  y="19" font-size="10" fill="#1a3870">Q0  [0,1)</text>
       <text x="120" y="19" font-size="9"  fill="#1a3870">w = warp(t)</text>
       <text x="220" y="19" font-size="9"  fill="#1a3870">cos+, sin+</text>
     </g>
     <g transform="translate(0,62)">
-      <rect width="340" height="28" fill="#eef8f0" rx="2"/>
+      <rect width="320" height="28" fill="#eef8f0" rx="2"/>
       <text x="8"  y="19" font-size="10" fill="#1a5830">Q1  [1,2)</text>
       <text x="120" y="19" font-size="9"  fill="#1a5830">w = 1−warp(t)</text>
       <text x="220" y="19" font-size="9"  fill="#1a5830">cos−, sin+</text>
     </g>
     <g transform="translate(0,96)">
-      <rect width="340" height="28" fill="#fdf6e3" rx="2"/>
+      <rect width="320" height="28" fill="#fdf6e3" rx="2"/>
       <text x="8"  y="19" font-size="10" fill="#9a7030">Q2  [2,3)</text>
       <text x="120" y="19" font-size="9"  fill="#9a7030">w = warp(t)</text>
       <text x="220" y="19" font-size="9"  fill="#9a7030">cos−, sin−</text>
     </g>
     <g transform="translate(0,130)">
-      <rect width="340" height="28" fill="#f4f0fa" rx="2"/>
+      <rect width="320" height="28" fill="#f4f0fa" rx="2"/>
       <text x="8"  y="19" font-size="10" fill="#4a2878">Q3  [3,4)</text>
       <text x="120" y="19" font-size="9"  fill="#4a2878">w = 1−warp(t)</text>
       <text x="220" y="19" font-size="9"  fill="#4a2878">cos+, sin−</text>
@@ -601,11 +707,11 @@ sin(φ)   = <span class="hi">w / √D</span>              <span class="c">← y 
     <text x="8" y="249" font-size="9"  fill="#b8b2a4">4 RAU = 2π rad = 360°   ·   1 RAU = 90°</text>
   </g>
 </svg>
-<figcaption>Fig 2 — Four quadrants, warp direction rules, and the 2/π conversion constant</figcaption>
+<figcaption>Fig 5 — Four quadrants, warp direction rules, and the 2/π conversion constant</figcaption>
 </figure>
 
-<!-- ══ §3 TIMINGS ═══════════════════════════════════════════ -->
-<h2><span class="sec-num">§3</span>Variable to uniform/constant</h2>
+<!-- ══ §4 TIMINGS ═══════════════════════════════════════════ -->
+<h2><span class="sec-num">§4</span>Variable to uniform/constant</h2>
 <p></p>
 <div class="cols">
   <figure class="diagram">
@@ -662,8 +768,8 @@ dθ/dt : 1 → 2 → 1          <span class="c">← as t: 0 → 0.5 → 1</span>
 
 <p>Endpoints (t=0,1) and the quadrant midpoint (t=0.5) always land exactly on the true angle regardless of warp — both curves cross there. The warp polynomial (§1) exists purely to flatten dθ/dt to a constant 1 everywhere in between; dropping it keeps the natural bulge instead, which is either a timing error or a free easing curve depending on what the caller actually needs from t.</p>
 
-<!-- ══ §4 FORWARD PATH ══════════════════════════════════════════════════ -->
-<h2><span class="sec-num">§4</span>Forward Path  φ → (cos, sin)</h2>
+<!-- ══ §5 FORWARD PATH ══════════════════════════════════════════════════ -->
+<h2><span class="sec-num">§5</span>Forward Path  φ → (cos, sin)</h2>
 
 <p>Three equivalent implementations, all verified to machine precision against each other.</p>
 
@@ -683,15 +789,15 @@ R_vec = <span class="hi">(i.x·(1−w) − i.y·w,  i.y·(1−w) + i.x·w)</span
 <!-- The page break occurs right here -->
 <div class="page-break"></div>
 
-<!-- ══ §5 NORMALIZE WITH 1/√D ═══════════════════════════════════════════ -->
-<h2><span class="sec-num">§5</span>Normalize with 1/√D</h2>
+<!-- ══ §6 NORMALIZE WITH 1/√D ═══════════════════════════════════════════ -->
+<h2><span class="sec-num">§6</span>Normalize with 1/√D</h2>
 
 <p>Both R_vec components share the same scalar divisor. Rather than call hardware <code>sqrt</code>+<code>div</code>, 1/√D is approximated directly with a centered polynomial plus one Newton refinement — the same pattern as the warp and arctan fits, applied to reciprocal square root.</p>
 
 <div class="formula">
 (1/√D) = P(D) by the following:
 d = D − 0.75                      <span class="c">← recenter, d ∈ [−0.25, 0.25]</span><br>
-P_base(d) ≈ 1/√D                  <span class="c">← 8-term Estrin fit, see §10</span><br>
+P_base(d) ≈ 1/√D                  <span class="c">← 8-term Estrin fit, see §11</span><br>
 P(D) = P_base(d)·(1.5 − 0.5·D·P_base(d)²)   <span class="c">← one Newton-Raphson step</span>
 </div>
 
@@ -702,8 +808,8 @@ Fitting 1/√x directly on [0.5,1] produces coefficients spanning a ~208:1 ratio
 
 <!-- The page break occurs right here -->
 <div class="page-break"></div>
-<!-- ══ §6 INVERSE PATH ══════════════════════════════════════════════════ -->
-<h2><span class="sec-num">§6</span>Inverse Path  (cos, sin) → φ</h2>
+<!-- ══ §7 INVERSE PATH ══════════════════════════════════════════════════ -->
+<h2><span class="sec-num">§7</span>Inverse Path  (cos, sin) → φ</h2>
 
 <p>Given a circle point <strong>R = (cos, sin)</strong>, recover the original parameter φ. Four methods in increasing precision, all using only the sign bits for quadrant detection.</p>
 
@@ -723,8 +829,8 @@ Fitting 1/√x directly on [0.5,1] produces coefficients spanning a ~208:1 ratio
   <!-- Step 2: r_arctan -->
   <rect x="150" y="60" width="120" height="80" rx="3" fill="#fdf6e3" stroke="#9a7030" stroke-width="1.5"/>
   <text x="210" y="90" font-size="10" fill="#9a7030" text-anchor="middle">r_arctan</text>
-  <text x="210" y="106" font-size="9" fill="#9a7030" text-anchor="middle">|y/x|/(1+|y/x|)</text>
-  <text x="210" y="122" font-size="8" fill="#b8b2a4" text-anchor="middle">guard: x=0 → 1</text>
+  <text x="210" y="106" font-size="9" fill="#9a7030" text-anchor="middle">|y|/(|x|+|y|)</text>
+  <text x="210" y="122" font-size="8" fill="#b8b2a4" text-anchor="middle">= |y/x|/(1+|y/x|)</text>
   <text x="210" y="134" font-size="8" fill="#b8b2a4" text-anchor="middle">w ∈ [0,1], rational</text>
 
   <!-- arrow -->
@@ -768,7 +874,7 @@ Fitting 1/√x directly on [0.5,1] produces coefficients spanning a ~208:1 ratio
     </marker>
   </defs>
 </svg>
-<figcaption>Fig 3 — Inverse pipeline: r_arctan → invpoly → quadrant offset</figcaption>
+<figcaption>Fig 6 — Inverse pipeline: r_arctan → invpoly → quadrant offset</figcaption>
 </figure>
 
 <h3>The odd-quadrant reversal — same rule as forward</h3>
@@ -779,8 +885,8 @@ Q1, Q3  (odd):   φ = Q + <span class="hi">(1−t)</span>     <span class="c">�
 
 <!-- The page break occurs right here -->
 <div class="page-break"></div>
-<!-- ══ §7 SINGLE-COMPONENT RECOVERY ═════════════════════════════════════ -->
-<h2><span class="sec-num">§7</span>Single-Component Recovery</h2>
+<!-- ══ §8 SINGLE-COMPONENT RECOVERY ═════════════════════════════════════ -->
+<h2><span class="sec-num">§8</span>Single-Component Recovery</h2>
 
 <p>When only <strong>sin</strong> or only <strong>cos</strong> is available — one PMOD pin, one ADC channel, one encoder output — w can be recovered algebraically without the other component.</p>
 
@@ -808,8 +914,8 @@ Q1, Q3  (odd):   φ = Q + <span class="hi">(1−t)</span>     <span class="c">�
 Store <strong>sign(cos)</strong> and <strong>sign(sin)</strong> as two bits. Update only at zero crossings (infrequent). Between crossings, interpolate w from the single measured component using r_arcsin or r_arccos. No atan2 call at any point in the steady-state loop.
 </div>
 
-<!-- ══ §8 PRECISION TIERS ══════════════════════════════════════════════ -->
-<h2><span class="sec-num">§8</span>Precision Tiers</h2>
+<!-- ══ §9 PRECISION TIERS ══════════════════════════════════════════════ -->
+<h2><span class="sec-num">§9</span>Precision Tiers</h2>
 
 <table class="tbl">
   <thead>
@@ -873,10 +979,10 @@ D_arctan = [1.2732086496, −1.693841808, 3.9376877867, −9.4340260103, 16.9209
 Pinned at both endpoints, so t = 0 and t = 1 invert exactly. The earlier unpinned list is about 3.7×10⁻⁶ and misses the endpoints. Use the arctan route when round-trip precision matters; use i_nvdiag when atan is unavailable or too costly. Not part of the forward pipeline.
 </div>
 
-<!-- ══ §9 PIPELINE AT A GLANCE ══════════════════════════════════════════ -->
-<h2><span class="sec-num">§9</span>Pipeline at a Glance</h2>
+<!-- ══ §10 PIPELINE AT A GLANCE ══════════════════════════════════════════ -->
+<h2><span class="sec-num">§10</span>Pipeline at a Glance</h2>
 
-<p>Every stage above, end to end. Skipping the highlighted warp step gives the unwarped/fast path of §3 — every stage after it is unchanged.</p>
+<p>Every stage above, end to end. Skipping the highlighted warp step gives the unwarped/fast path of §4 — every stage after it is unchanged.</p>
 
 <div class="pipeline">
   <div class="pipe-row">
@@ -890,17 +996,17 @@ Pinned at both endpoints, so t = 0 and t = 1 invert exactly. The earlier unpinne
     <span class="pipe-arrow">→</span>
     <div class="pipe-step hl">w<small>warp poly §1</small></div>
     <span class="pipe-arrow">→</span>
-    <div class="pipe-step">R_vec<small>quadrant §4</small></div>
+    <div class="pipe-step">R_vec<small>quadrant §5</small></div>
     <span class="pipe-arrow">→</span>
     <div class="pipe-step">D<small>w²+(1−w)²</small></div>
     <span class="pipe-arrow">→</span>
-    <div class="pipe-step">1/√D<small>poly + Newton §5</small></div>
+    <div class="pipe-step">1/√D<small>poly + Newton §6</small></div>
     <span class="pipe-arrow">→</span>
     <div class="pipe-step">sin, cos<small>signs + store</small></div>
   </div>
 </div>
-<!-- ══ §10 THE POLYNOMIAL COEFFICIENTS ═════════════════════════════════ -->
-<h2><span class="sec-num">§10</span>Polynomial Coefficients</h2>
+<!-- ══ §11 THE POLYNOMIAL COEFFICIENTS ═════════════════════════════════ -->
+<h2><span class="sec-num">§11</span>Polynomial Coefficients</h2>
 
 <h3>Warp — w(t), §1</h3>
 <div class="formula">
@@ -919,7 +1025,7 @@ C7 = <span class="hi">1.8429558690126906</span>
 7 terms, fitted with w(0)=0 and w(1)=1 held exact. Max warp-fit error <strong>4.27×10⁻⁹</strong> (f64), verified against the implicit w(t) solving sin/cos at every t — propagates to cardinal cos/sin values exact to machine epsilon at every quadrant boundary, not just approximately so as with the earlier set.
 </div>
 
-<h3>Reciprocal square root — 1/√D, §5</h3>
+<h3>Reciprocal square root — 1/√D, §6</h3>
 <div class="formula">
 P_base(d) = (S1+S2·d+(S3+d·S4)·d²) + d⁴·(S5+S6·d+(S7+d·S8)·d²)   <span class="c">← Estrin grouping</span><br>
 where d = D − 0.75<br><br>
@@ -931,10 +1037,10 @@ S5 = <span class="hi">0.98389454964086504873</span><br>
 S6 = <span class="hi">−1.1731736300945866946</span><br>
 S7 = <span class="hi">1.7987005561684346056</span><br>
 S8 = <span class="hi">−2.2836002361103702185</span><br><br>
-P(D) = P_base(d)·(1.5 − 0.5·D·P_base(d)²)   <span class="c">← Newton refinement, divide-free, final result (optional; see §5)</span>
+P(D) = P_base(d)·(1.5 − 0.5·D·P_base(d)²)   <span class="c">← Newton refinement, divide-free, final result (optional; see §6)</span>
 </div>
 
-<h3>Arctan — a_tan(x), §6 inverse path</h3>
+<h3>Arctan — a_tan(x), §7 inverse path</h3>
 <div class="formula">
 arctan polynomial (minimax, ~7dp, domain [0,1]):<br>
 arctan_adj(x) = x·(0.9999997567 − 0.3332778034x² + 0.1989157444x⁴ − 0.1351964889x⁶ + 0.0843541706x⁸ − 0.0373408246x¹⁰ + 0.0079436085x¹²)
@@ -961,35 +1067,257 @@ arctan_adj(x) = x·(0.9999997567 − 0.3332778034x² + 0.1989157444x⁴ − 0.13
   });
   syncToggle();
 
-  // ── Figure + SVG text scaling ──
+  /* ══ §2 interactive figures ══════════════════════════════════════════ */
+  var NS = "http://www.w3.org/2000/svg";
+  var DEG = 180 / Math.PI;
+  var C = 170, R = 128;
+  // warp P_w, §11 coefficients (endpoint-pinned 7-term set)
+  var PW = [0.78539828866558314, 0.64594625770051587, 0.63827326697947083,
+            0.62357916420830480, 0.75561600946878778, 0.079951715963356818,
+            1.8429558690126906];
+  function warpPoly(t) {
+    var v = t - 0.5, v2 = v * v, r = PW[6];
+    for (var i = 5; i >= 0; i--) r = PW[i] + v2 * r;
+    return 0.5 + v * r;
+  }
+  function warpExact(t) {          // the dangent of u = t·90°
+    var u = t * Math.PI / 2, sn = Math.sin(u), cs = Math.cos(u);
+    return sn / (sn + cs);
+  }
+
+  function el(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  // text that follows the font-size slider (see layoutFigures)
+  function tx(g, x, y, str, base, cls, anchor) {
+    var fig = g.closest(".diagram");
+    var boost = (fig && fig.__boost) || 1;
+    var t = el("text", {
+      x: x, y: y, "text-anchor": anchor || "start", "class": cls || "",
+      "data-base-fs": base, "font-size": (base * boost).toFixed(2)
+    }, g);
+    t.textContent = str;
+    return t;
+  }
+  function X(x) { return (C + x).toFixed(2); }
+  function Y(y) { return (C - y).toFixed(2); }
+  function fmt(v, n) { return v.toFixed(n); }
+
+  // diagonal position: q = quadrant 0..3, f = walked fraction, p = q + f
+  function pseudo(x, y) {
+    var a = Math.abs(x) + Math.abs(y), q, f;
+    if (x >= 0 && y >= 0) { q = 0; f = y / a; }
+    else if (x < 0 && y >= 0) { q = 1; f = -x / a; }
+    else if (x < 0 && y < 0) { q = 2; f = -y / a; }
+    else { q = 3; f = x / a; }
+    return { q: q, f: f, p: q + f };
+  }
+  function angleOfP(p) {
+    var q = Math.floor(p), f = p - q;
+    return 90 * q + Math.atan2(f, 1 - f) * DEG;
+  }
+  var V = [[R, 0], [0, R], [-R, 0], [0, -R], [R, 0]];
+  function diagPoint(p) {
+    var q = Math.min(3, Math.floor(p)), f = p - q;
+    return [V[q][0] + (V[q + 1][0] - V[q][0]) * f, V[q][1] + (V[q + 1][1] - V[q][1]) * f];
+  }
+  function base(g) {
+    el("line", { x1: X(-R - 18), y1: Y(0), x2: X(R + 18), y2: Y(0), "class": "axis" }, g);
+    el("line", { x1: X(0), y1: Y(-R - 18), x2: X(0), y2: Y(R + 18), "class": "axis" }, g);
+    el("circle", { cx: C, cy: C, r: R, "class": "ring" }, g);
+    el("polygon", { points: V.slice(0, 4).map(function (v) { return X(v[0]) + "," + Y(v[1]); }).join(" "), "class": "dia" }, g);
+  }
+
+  /* ---------- warp vs trig readout ---------- */
+  var uSl = document.getElementById("uSl"), uOut = document.getElementById("uOut");
+  var readU = document.getElementById("readU");
+  function drawU() {
+    var deg = +uSl.value, u = deg / DEG, sn = Math.sin(u), cs = Math.cos(u);
+    var t = deg / 90, w = sn / (sn + cs), wp = warpPoly(t);
+    var ratio = deg === 90 ? "∞ (pole)" : fmt(w / (1 - w), 7);
+    var tan = deg === 90 ? "∞ (pole)" : fmt(Math.tan(u), 7);
+    uOut.textContent = deg + "°";
+    readU.innerHTML =
+      "<dt>t = u/90°</dt><dd>" + fmt(t, 7) + "</dd>" +
+      "<dt>sin u</dt><dd>" + fmt(sn, 7) + "</dd>" +
+      "<dt>cos u</dt><dd>" + fmt(cs, 7) + "</dd><hr>" +
+      "<dt class=\"d\">w = sin/(sin+cos)</dt><dd class=\"d\">" + fmt(w, 7) + "</dd>" +
+      "<dt class=\"d\">P_w(t)</dt><dd class=\"d\">" + fmt(wp, 7) + "</dd>" +
+      "<dt>|P_w − w|</dt><dd>" + Math.abs(wp - w).toExponential(2) + "</dd><hr>" +
+      "<dt class=\"g\">w / (1 − w)</dt><dd class=\"g\">" + ratio + "</dd>" +
+      "<dt class=\"a\">tan u</dt><dd class=\"a\">" + tan + "</dd>";
+  }
+  uSl.addEventListener("input", drawU);
+  drawU();
+
+  /* ---------- one ray, two positions ---------- */
+  var svgA = document.getElementById("sAim"), gA = document.getElementById("sAimG");
+  var aimSl = document.getElementById("aimSl"), aimOut = document.getElementById("aimOut");
+  var readAim = document.getElementById("readAim");
+  var st = { x: Math.cos(36 / DEG) * 100, y: Math.sin(36 / DEG) * 100 };
+
+  function drawAim() {
+    gA.textContent = "";
+    base(gA);
+    var th = (Math.atan2(st.y, st.x) * DEG + 360) % 360;
+    var ps = pseudo(st.x, st.y);
+    var a = Math.abs(st.x) + Math.abs(st.y), h = Math.hypot(st.x, st.y);
+    var cx = st.x / h * R, cy = st.y / h * R, dx = st.x / a * R, dy = st.y / a * R;
+    var pts = [], i, steps = Math.max(2, Math.ceil(th / 2));
+    for (i = 0; i <= steps; i++) {
+      var t = th * i / steps / DEG;
+      pts.push(X(Math.cos(t) * (R + 8)) + "," + Y(Math.sin(t) * (R + 8)));
+    }
+    el("polyline", { points: pts.join(" "), "class": "arc" }, gA);
+    var wp = [V[0]];
+    for (i = 1; i <= ps.q; i++) wp.push(V[i]);
+    wp.push([dx, dy]);
+    el("polyline", { points: wp.map(function (v) { return X(v[0]) + "," + Y(v[1]); }).join(" "), "class": "walk" }, gA);
+    el("line", { x1: X(0), y1: Y(0), x2: X(cx), y2: Y(cy), "class": "ray" }, gA);
+    el("circle", { cx: X(cx), cy: Y(cy), r: 6, "class": "dot-a" }, gA);
+    el("circle", { cx: X(dx), cy: Y(dy), r: 6, "class": "dot-d" }, gA);
+    [["0", R + 10, -18, "start"], ["1", 6, R + 14, "start"], ["2", -R - 8, -4, "end"], ["3", 6, -R - 8, "start"]]
+      .forEach(function (l) { tx(gA, X(l[1]), Y(l[2]), l[0], 13, "t-d t-b", l[3]); });
+    tx(gA, 10, 20, "arc: angle", 10, "t-a");
+    tx(gA, 10, 35, "diagonal: 0 to 4", 10, "t-d");
+
+    var w = Math.abs(st.y) / a;
+    var tArc = th / 90 - Math.floor(th / 90);
+    var pw = warpPoly(tArc);
+    readAim.innerHTML =
+      "<dt>x, y</dt><dd>" + fmt(st.x, 0) + ", " + fmt(st.y, 0) + "</dd>" +
+      "<dt>quadrant</dt><dd>Q" + ps.q + "</dd>" +
+      "<dt>w = |y|/(|x|+|y|)</dt><dd>" + fmt(w, 4) + "</dd>" +
+      "<dt>walked f</dt><dd>" + fmt(ps.f, 4) + (ps.q % 2 ? " = 1−w" : " = w") + "</dd><hr>" +
+      "<dt class=\"d\">diagonal phase</dt><dd class=\"d\">" + fmt(ps.p, 4) + " of 4</dd>" +
+      "<dt class=\"a\">arc phase</dt><dd class=\"a\">" + fmt(th / 90, 4) + " of 4</dd>" +
+      "<dt>read as angle, off by</dt><dd>" + fmt((ps.p - th / 90) * 90, 2) + "°</dd><hr>" +
+      "<dt class=\"d\">P_w(arc t)</dt><dd class=\"d\">" + fmt(pw, 4) + "</dd>" +
+      "<dt>|P_w(arc t) − f|</dt><dd>" + Math.abs(pw - ps.f).toExponential(1) + "</dd>";
+    aimOut.textContent = Math.round(th) % 360 + "°";
+    aimSl.value = Math.round(th) % 360;
+  }
+  function pointer(ev) {
+    var r = svgA.getBoundingClientRect();
+    var x = (ev.clientX - r.left) / r.width * 340 - C;
+    var y = C - (ev.clientY - r.top) / r.height * 340;
+    if (Math.abs(x) + Math.abs(y) < 6) return;
+    st.x = x; st.y = y; drawAim();
+  }
+  var down = false;
+  svgA.addEventListener("pointerdown", function (e) { down = true; svgA.setPointerCapture(e.pointerId); pointer(e); });
+  svgA.addEventListener("pointermove", function (e) { if (down) pointer(e); });
+  svgA.addEventListener("pointerup", function () { down = false; });
+  svgA.addEventListener("pointercancel", function () { down = false; });
+  aimSl.addEventListener("input", function () {
+    var t = Number(aimSl.value) / DEG;
+    st.x = Math.cos(t) * 100; st.y = Math.sin(t) * 100; drawAim();
+  });
+  drawAim();
+
+  /* ---------- equal on one side, uneven on the other ---------- */
+  var gP = document.getElementById("sPartG"), gB = document.getElementById("sBarG");
+  var nSl = document.getElementById("nSl"), nOut = document.getElementById("nOut");
+  var modeD = document.getElementById("modeD"), modeA = document.getElementById("modeA");
+  var barNote = document.getElementById("barNote");
+  var mode = "diag";
+
+  function drawPart() {
+    var N = Number(nSl.value), per = N / 4, k, sizes = [];
+    nOut.textContent = N;
+    gP.textContent = ""; gB.textContent = "";
+    base(gP);
+    for (k = 0; k < N; k++) {
+      var th, d;
+      if (mode === "diag") {
+        var p = 4 * k / N;
+        th = angleOfP(p) / DEG; d = diagPoint(p);
+      } else {
+        th = 2 * Math.PI * k / N;
+        var cs = Math.cos(th), sn = Math.sin(th), s1 = Math.abs(cs) + Math.abs(sn);
+        d = [cs / s1 * R, sn / s1 * R];
+      }
+      el("line", { x1: X(0), y1: Y(0), x2: X(Math.cos(th) * R), y2: Y(Math.sin(th) * R), "class": "wedge" }, gP);
+      el("circle", { cx: X(Math.cos(th) * R), cy: Y(Math.sin(th) * R), r: 3, "class": "dot-a" }, gP);
+      el("circle", { cx: X(d[0]), cy: Y(d[1]), r: 3, "class": "dot-d" }, gP);
+    }
+    tx(gP, 10, 20, mode === "diag" ? "equal: diagonal" : "equal: arc", 10, mode === "diag" ? "t-d" : "t-a");
+    tx(gP, 10, 35, mode === "diag" ? "uneven: arc" : "uneven: diagonal", 10, mode === "diag" ? "t-a" : "t-d");
+
+    for (k = 0; k < per; k++) {
+      if (mode === "diag") sizes.push(angleOfP(4 * (k + 1) / N) - angleOfP(4 * k / N));     // degrees of arc
+      else sizes.push((warpExact((k + 1) / per) - warpExact(k / per)) * 100);               // % of diagonal side
+    }
+    var unit = mode === "diag" ? "°" : "%";
+    var mn = Math.min.apply(null, sizes), mx = Math.max.apply(null, sizes);
+    var W = 340, H = 190, left = 38, right = 12, top = 30, bot = 34;
+    var plotW = W - left - right, plotH = H - top - bot;
+    var ymax = Math.ceil(mx * 1.15);
+    tx(gB, left, 16, mode === "diag" ? "arc step per equal diagonal step" : "diagonal step per equal arc step", 9, mode === "diag" ? "t-a" : "t-d");
+    [0, 0.5, 1].forEach(function (fr) {
+      var yy = top + plotH - fr * plotH, v = ymax * fr;
+      el("line", { x1: left, y1: yy, x2: W - right, y2: yy, "class": "axis" }, gB);
+      tx(gB, left - 6, (yy + 3).toFixed(2), fmt(v, v % 1 ? 1 : 0) + unit, 8, "", "end");
+    });
+    var bw = plotW / per;
+    sizes.forEach(function (v, i) {
+      var h = v / ymax * plotH;
+      var r = el("rect", {
+        x: (left + i * bw + bw * 0.12).toFixed(2), y: (top + plotH - h).toFixed(2),
+        width: (bw * 0.76).toFixed(2), height: h.toFixed(2), rx: 1.5,
+        "class": mode === "diag" ? "bar-a" : "bar-d"
+      }, gB);
+      r.style.opacity = (0.4 + 0.6 * (v - mn) / Math.max(1e-9, mx - mn)).toFixed(2);
+    });
+    tx(gB, left, H - 14, "x axis", 8, "", "start");
+    tx(gB, left + plotW / 2, H - 14, "diagonal", 8, "", "middle");
+    tx(gB, W - right, H - 14, "y axis", 8, "", "end");
+    barNote.textContent = "Smallest " + fmt(mn, 2) + unit + ", largest " + fmt(mx, 2) + unit +
+      ", ratio " + fmt(mx / mn, 2) + " : 1.";
+  }
+  function setMode(m) {
+    mode = m;
+    modeD.setAttribute("aria-pressed", m === "diag");
+    modeA.setAttribute("aria-pressed", m === "arc");
+    drawPart();
+  }
+  modeD.addEventListener("click", function () { setMode("diag"); });
+  modeA.addEventListener("click", function () { setMode("arc"); });
+  nSl.addEventListener("input", drawPart);
+  drawPart();
+
+  /* ══ figure + SVG text scaling with the font-size slider ═════════════ */
   var K              = 1.25;  // px per viewBox unit at 100%
-  var PPU_STEP       = 0.125; // width snaps in 1/8 px-per-unit steps → 8u text lands on whole px
+  var PPU_STEP       = 0.125; // width snaps in 1/8 px-per-unit steps
   var SCALE_MIN      = 0.85;  // figure width stops shrinking below this slider value
   var SCALE_MAX      = 1.6;   // figure width stops growing above this slider value
-  var TEXT_BOOST_MAX = 1.4;   // max text growth relative to its shapes (overflow guard)
-
-  var figs = Array.prototype.map.call(document.querySelectorAll(".diagram"), function (fig) {
-    var svg = fig.querySelector("svg");
-    var texts = Array.prototype.slice.call(svg.querySelectorAll("text"));
-    texts.forEach(function (t) {
-      var fs = parseFloat(t.getAttribute("font-size"));
-      if (!isNaN(fs)) t.setAttribute("data-base-fs", fs);
-    });
-    return { fig: fig, svg: svg, vbw: svg.viewBox.baseVal.width, texts: texts };
-  });
+  var TEXT_BOOST_MAX = 1.4;   // max text growth relative to its shapes
 
   function layoutFigures(s) {
     var ws = Math.min(SCALE_MAX, Math.max(SCALE_MIN, s));
-    var ppu = Math.floor((K * ws) / PPU_STEP) * PPU_STEP;   // snapped px-per-unit
-    figs.forEach(function (f) {
-      f.fig.style.maxWidth = (f.vbw * ppu + 2) + "px";       // +2 for figure border
-      var actualPpu = f.svg.getBoundingClientRect().width / f.vbw; // column may cap it
-      var boost = (K * s) / actualPpu;                        // what width couldn't deliver
+    var ppu = Math.floor((K * ws) / PPU_STEP) * PPU_STEP;
+    Array.prototype.forEach.call(document.querySelectorAll(".diagram"), function (fig) {
+      var svg = fig.querySelector("svg");
+      if (!svg || !svg.viewBox || !svg.viewBox.baseVal) return;
+      var vbw = svg.viewBox.baseVal.width;
+      if (!vbw) return;
+      fig.style.maxWidth = (vbw * ppu + 2) + "px";
+      var actualPpu = svg.getBoundingClientRect().width / vbw;
+      var boost = actualPpu > 0 ? (K * s) / actualPpu : 1;
       boost = Math.min(TEXT_BOOST_MAX, Math.max(1, boost));
-      boost = Math.round(boost * 20) / 20;                    // 5% steps, matches slider
-      f.texts.forEach(function (t) {
-        var b = parseFloat(t.getAttribute("data-base-fs"));
-        if (!isNaN(b)) t.setAttribute("font-size", (b * boost).toFixed(2));
+      boost = Math.round(boost * 20) / 20;
+      fig.__boost = boost;
+      Array.prototype.forEach.call(svg.querySelectorAll("text"), function (t) {
+        var b = t.getAttribute("data-base-fs");
+        if (b === null) {
+          b = t.getAttribute("font-size");
+          if (b === null) return;
+          t.setAttribute("data-base-fs", b);
+        }
+        t.setAttribute("font-size", (parseFloat(b) * boost).toFixed(2));
       });
     });
   }
