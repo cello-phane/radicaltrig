@@ -234,7 +234,7 @@ hr{border:none;border-top:1px solid var(--rule);margin:2rem 0;}
 
 /* ── SVG diagrams ── */
 .diagram{
-  margin:1.2rem 0;
+  margin:1.2rem auto;
   background:white;
   border:1px solid var(--rule);
   border-radius:4px;
@@ -961,13 +961,56 @@ arctan_adj(x) = x·(0.9999997567 − 0.3332778034x² + 0.1989157444x⁴ − 0.13
   });
   syncToggle();
 
+  // ── Figure + SVG text scaling ──
+  var K              = 1.25;  // px per viewBox unit at 100%
+  var PPU_STEP       = 0.125; // width snaps in 1/8 px-per-unit steps → 8u text lands on whole px
+  var SCALE_MIN      = 0.85;  // figure width stops shrinking below this slider value
+  var SCALE_MAX      = 1.6;   // figure width stops growing above this slider value
+  var TEXT_BOOST_MAX = 1.4;   // max text growth relative to its shapes (overflow guard)
+
+  var figs = Array.prototype.map.call(document.querySelectorAll(".diagram"), function (fig) {
+    var svg = fig.querySelector("svg");
+    var texts = Array.prototype.slice.call(svg.querySelectorAll("text"));
+    texts.forEach(function (t) {
+      var fs = parseFloat(t.getAttribute("font-size"));
+      if (!isNaN(fs)) t.setAttribute("data-base-fs", fs);
+    });
+    return { fig: fig, svg: svg, vbw: svg.viewBox.baseVal.width, texts: texts };
+  });
+
+  function layoutFigures(s) {
+    var ws = Math.min(SCALE_MAX, Math.max(SCALE_MIN, s));
+    var ppu = Math.floor((K * ws) / PPU_STEP) * PPU_STEP;   // snapped px-per-unit
+    figs.forEach(function (f) {
+      f.fig.style.maxWidth = (f.vbw * ppu + 2) + "px";       // +2 for figure border
+      var actualPpu = f.svg.getBoundingClientRect().width / f.vbw; // column may cap it
+      var boost = (K * s) / actualPpu;                        // what width couldn't deliver
+      boost = Math.min(TEXT_BOOST_MAX, Math.max(1, boost));
+      boost = Math.round(boost * 20) / 20;                    // 5% steps, matches slider
+      f.texts.forEach(function (t) {
+        var b = parseFloat(t.getAttribute("data-base-fs"));
+        if (!isNaN(b)) t.setAttribute("font-size", (b * boost).toFixed(2));
+      });
+    });
+  }
+
   var savedScale = parseFloat(getComputedStyle(root).getPropertyValue("--fs-scale")) || 1;
   slider.value = savedScale;
   fsLabel.textContent = Math.round(savedScale * 100) + "%";
+  layoutFigures(savedScale);
+
   slider.addEventListener("input", function () {
-    root.style.setProperty("--fs-scale", slider.value);
-    fsLabel.textContent = Math.round(slider.value * 100) + "%";
-    try { localStorage.setItem("rau_fontscale", slider.value); } catch (e) {}
+    var s = parseFloat(slider.value);
+    root.style.setProperty("--fs-scale", s);
+    fsLabel.textContent = Math.round(s * 100) + "%";
+    layoutFigures(s);
+    try { localStorage.setItem("rau_fontscale", s); } catch (e) {}
+  });
+
+  var raf = 0;
+  window.addEventListener("resize", function () {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(function () { layoutFigures(parseFloat(slider.value)); });
   });
 })();
 </script>
