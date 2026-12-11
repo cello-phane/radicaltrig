@@ -566,6 +566,8 @@ w     = |y| / (|x| + |y|)            <span class="c">← from any point (x, y): 
 
 <p>So <strong>w</strong> is where the ray at angle u crosses the diagonal, the <em>dangent</em> of u. The forward path goes angle → crossing → circle, and the inverse goes circle → crossing → angle. Only the step between angle and crossing needs a polynomial.</p>
 
+<p>So <strong>w</strong> is where the ray at angle u crosses the diagonal, the <em>dangent</em> of u. The forward path goes angle → crossing → circle, and the inverse goes circle → crossing → angle. Only the step between angle and crossing needs a polynomial.</p>
+
 <h3>The warp, checked against trigonometry</h3>
 <div class="cols ix-cols">
   <div class="box box-pur">
@@ -578,16 +580,33 @@ w     = |y| / (|x| + |y|)            <span class="c">← from any point (x, y): 
 </div>
 
 <h3>One ray, two positions</h3>
+<p>Aim a direction to see where its ray crosses the diagonal, or step along the diagonal to see where that point lands on the arc. Stepping with the warp on lands on the true angle; stepping linearly does not, except at the corners and midpoints.</p>
 <div class="cols ix-cols">
   <figure class="diagram">
-    <svg class="ix drag" id="sAim" viewBox="0 0 340 340" xmlns="http://www.w3.org/2000/svg" font-family="Martian Mono, monospace" role="img" aria-label="A circle and a diagonal square around the same centre. A dashed ray meets the circle at a teal dot and the diagonal at a purple dot; a teal arc and a purple path show how far each has travelled from the start.">
+    <svg class="ix drag" id="sAim" viewBox="0 0 340 340" xmlns="http://www.w3.org/2000/svg" font-family="Martian Mono, monospace" role="img" aria-label="A circle and a diagonal square around the same centre. A ray from the centre crosses the diagonal at a purple dot and the circle at a teal dot. In step mode, a linear and a warped point are shown with the gap between them on the circle.">
       <g id="sAimG"></g>
     </svg>
     <div class="fig-ctl">
-      <label class="ctl" for="aimSl"><span>direction</span><span id="aimOut">36°</span></label>
-      <input class="ctl-range" id="aimSl" type="range" min="0" max="359" step="1" value="36">
+      <div class="seg" role="group" aria-label="What the slider controls">
+        <button type="button" id="vAim" aria-pressed="true">aim by direction</button>
+        <button type="button" id="vStep" aria-pressed="false">step along diagonal</button>
+      </div>
+      <div class="seg" id="pmSeg" role="group" aria-label="Step parameter" hidden>
+        <button type="button" id="pLin" aria-pressed="false">linear</button>
+        <button type="button" id="pWarp" aria-pressed="false">warped</button>
+        <button type="button" id="pBoth" aria-pressed="true">both</button>
+      </div>
+      <div id="aimCtl">
+        <label class="ctl" for="aimSl"><span>direction</span><span id="aimOut">36°</span></label>
+        <input class="ctl-range" id="aimSl" type="range" min="0" max="359" step="1" value="36">
+      </div>
+      <div id="stepCtl" hidden>
+        <label class="ctl" for="stepSl"><span>phase φ = Q + t</span><span id="stepOut">0.400</span></label>
+        <input class="ctl-range" id="stepSl" type="range" min="0" max="4" step="0.001" value="0.4">
+      </div>
+      <label class="chk"><input type="checkbox" id="consChk" checked> construction: legs 1−w, w and r = √D</label>
     </div>
-    <figcaption>Fig 2 — Drag to aim. Purple walks the diagonal, teal walks the arc; both stop on the same ray</figcaption>
+    <figcaption>Fig 2 — Drag in the picture or use the slider. Purple is the diagonal, teal the arc, gold the construction</figcaption>
   </figure>
   <div class="box box-gold"><dl class="read" id="readAim"></dl></div>
 </div>
@@ -671,29 +690,29 @@ w     = |y| / (|x| + |y|)            <span class="c">← from any point (x, y): 
   </g>
 
   <!-- Right: the rule table -->
-  <g transform="translate(360,20)">
+  <g transform="translate(360,40)">
     <text x="0" y="12" font-size="11" fill="#b8b2a4" letter-spacing="2">QUADRANT RULES</text>
     <!-- table rows -->
     <g transform="translate(0,28)">
-      <rect width="320" height="28" fill="#eef2fa" rx="2"/>
+      <rect width="300" height="28" fill="#eef2fa" rx="2"/>
       <text x="8"  y="19" font-size="10" fill="#1a3870">Q0  [0,1)</text>
       <text x="120" y="19" font-size="9"  fill="#1a3870">w = warp(t)</text>
       <text x="220" y="19" font-size="9"  fill="#1a3870">cos+, sin+</text>
     </g>
     <g transform="translate(0,62)">
-      <rect width="320" height="28" fill="#eef8f0" rx="2"/>
+      <rect width="300" height="28" fill="#eef8f0" rx="2"/>
       <text x="8"  y="19" font-size="10" fill="#1a5830">Q1  [1,2)</text>
       <text x="120" y="19" font-size="9"  fill="#1a5830">w = 1−warp(t)</text>
       <text x="220" y="19" font-size="9"  fill="#1a5830">cos−, sin+</text>
     </g>
     <g transform="translate(0,96)">
-      <rect width="320" height="28" fill="#fdf6e3" rx="2"/>
+      <rect width="300" height="28" fill="#fdf6e3" rx="2"/>
       <text x="8"  y="19" font-size="10" fill="#9a7030">Q2  [2,3)</text>
       <text x="120" y="19" font-size="9"  fill="#9a7030">w = warp(t)</text>
       <text x="220" y="19" font-size="9"  fill="#9a7030">cos−, sin−</text>
     </g>
     <g transform="translate(0,130)">
-      <rect width="320" height="28" fill="#f4f0fa" rx="2"/>
+      <rect width="300" height="28" fill="#f4f0fa" rx="2"/>
       <text x="8"  y="19" font-size="10" fill="#4a2878">Q3  [3,4)</text>
       <text x="120" y="19" font-size="9"  fill="#4a2878">w = 1−warp(t)</text>
       <text x="220" y="19" font-size="9"  fill="#4a2878">cos+, sin−</text>
@@ -1153,59 +1172,155 @@ arctan_adj(x) = x·(0.9999997567 − 0.3332778034x² + 0.1989157444x⁴ − 0.13
   uSl.addEventListener("input", drawU);
   drawU();
 
-  /* ---------- one ray, two positions ---------- */
+  /* ---------- one ray, two positions: aim by direction / step along diagonal ---------- */
   var svgA = document.getElementById("sAim"), gA = document.getElementById("sAimG");
   var aimSl = document.getElementById("aimSl"), aimOut = document.getElementById("aimOut");
+  var stepSl = document.getElementById("stepSl"), stepOut = document.getElementById("stepOut");
+  var aimCtl = document.getElementById("aimCtl"), stepCtl = document.getElementById("stepCtl");
+  var pmSeg = document.getElementById("pmSeg"), consChk = document.getElementById("consChk");
+  var vAim = document.getElementById("vAim"), vStep = document.getElementById("vStep");
+  var pBtn = { lin: document.getElementById("pLin"), warp: document.getElementById("pWarp"), both: document.getElementById("pBoth") };
   var readAim = document.getElementById("readAim");
+  var view = "aim", pmode = "both";
   var st = { x: Math.cos(36 / DEG) * 100, y: Math.sin(36 / DEG) * 100 };
+
+  function pl(g, pts, cls) {
+    return el("polyline", { points: pts.map(function (v) { return X(v[0]) + "," + Y(v[1]); }).join(" "), "class": cls }, g);
+  }
+  function arcPts(d0, d1, rad) {               // degrees, along a circle of radius rad
+    var pts = [], n = Math.max(2, Math.ceil(Math.abs(d1 - d0) / 2));
+    for (var i = 0; i <= n; i++) {
+      var a = (d0 + (d1 - d0) * i / n) / DEG;
+      pts.push([Math.cos(a) * rad, Math.sin(a) * rad]);
+    }
+    return pts;
+  }
+  function walkTo(p) {                         // diamond path from corner 0 to position p
+    var q = Math.min(3, Math.floor(p)), wp = [V[0]];
+    for (var i = 1; i <= q; i++) wp.push(V[i]);
+    wp.push(diagPoint(Math.min(p, 4)));
+    pl(gA, wp, "walk");
+  }
+  function onCircle(d) { var h = Math.hypot(d[0], d[1]); return [d[0] / h * R, d[1] / h * R]; }
+  // unit-diamond numbers for a diamond point d (in R units): w = |y|, D = (1-w)^2 + w^2
+  function unitInfo(d) {
+    var x = d[0] / R, y = d[1] / R, w = Math.abs(y), D = (1 - w) * (1 - w) + w * w, r = Math.sqrt(D);
+    return { x: x, y: y, w: w, D: D, r: r, cos: x / r, sin: y / r };
+  }
+  // derivation-style construction on diamond point d: legs 1-w (along x) and w (up to d), r = sqrt(D) from origin
+  function construct(d) {
+    var fx = d[0], fy = d[1];
+    el("line", { x1: X(0), y1: Y(0), x2: X(fx), y2: Y(0), "class": "leg" }, gA);
+    el("line", { x1: X(fx), y1: Y(0), x2: X(fx), y2: Y(fy), "class": "leg" }, gA);
+    el("line", { x1: X(0), y1: Y(0), x2: X(fx), y2: Y(fy), "class": "rseg" }, gA);
+    if (Math.abs(fx) > 14) tx(gA, X(fx / 2), Y(fy >= 0 ? -13 : 6), "1−w", 9, "", "middle");
+    if (Math.abs(fy) > 14) tx(gA, X(fx + (fx >= 0 ? 5 : -5)), Y(fy / 2 - 3), "w", 9, "", fx >= 0 ? "start" : "end");
+    var h = Math.hypot(fx, fy) || 1, sd = fx * fy < 0 ? -1 : 1, nx = -fy / h * sd, ny = fx / h * sd; // outside the leg triangle
+    tx(gA, X(fx / 2 + nx * 17), Y(fy / 2 + ny * 17 - 3), "r = √D", 9, "t-g t-b", "middle");
+  }
+  function cornerLabels() {
+    [["0", R + 10, -18, "start"], ["1", 6, R + 14, "start"], ["2", -R - 8, -4, "end"], ["3", 6, -R - 8, "start"]]
+      .forEach(function (l) { tx(gA, X(l[1]), Y(l[2]), l[0], 13, "t-d t-b", l[3]); });
+  }
+  function row(cls, k, v) { return "<dt" + (cls ? " class=\"" + cls + "\"" : "") + ">" + k + "</dt><dd" + (cls ? " class=\"" + cls + "\"" : "") + ">" + v + "</dd>"; }
+  function signed(v, n) { return (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(n); }
+
+  function drawAimView() {
+    var th = (Math.atan2(st.y, st.x) * DEG + 360) % 360;
+    var ps = pseudo(st.x, st.y);
+    var a = Math.abs(st.x) + Math.abs(st.y);
+    var d = [st.x / a * R, st.y / a * R], c = onCircle(d);
+    pl(gA, arcPts(0, th, R + 8), "arc");
+    walkTo(ps.p);
+    el("line", { x1: X(0), y1: Y(0), x2: X(c[0]), y2: Y(c[1]), "class": "ray" }, gA);
+    if (consChk.checked) construct(d);
+    el("circle", { cx: X(c[0]), cy: Y(c[1]), r: 6, "class": "dot-a" }, gA);
+    el("circle", { cx: X(d[0]), cy: Y(d[1]), r: 6, "class": "dot-d" }, gA);
+    cornerLabels();
+    tx(gA, 10, 20, "arc: angle", 10, "t-a");
+    tx(gA, 10, 35, "diagonal: 0 to 4", 10, "t-d");
+
+    var u = unitInfo(d);
+    var tArc = th / 90 - Math.floor(th / 90), pw = warpPoly(tArc);
+    readAim.innerHTML =
+      row("", "x, y", fmt(st.x, 0) + ", " + fmt(st.y, 0)) +
+      row("", "quadrant", "Q" + ps.q) +
+      row("", "w = |y|/(|x|+|y|)", fmt(u.w, 4)) +
+      row("", "walked f", fmt(ps.f, 4) + (ps.q % 2 ? " = 1−w" : " = w")) +
+      row("g", "r = √D", fmt(u.r, 4)) + "<hr>" +
+      row("d", "diagonal phase", fmt(ps.p, 4) + " of 4") +
+      row("a", "arc phase", fmt(th / 90, 4) + " of 4") +
+      row("", "read as angle, off by", fmt((ps.p - th / 90) * 90, 2) + "°") + "<hr>" +
+      row("d", "P_w(arc t)", fmt(pw, 4)) +
+      row("", "|P_w(arc t) − f|", Math.abs(pw - ps.f).toExponential(1));
+    aimOut.textContent = Math.round(th) % 360 + "°";
+    aimSl.value = Math.round(th) % 360;
+  }
+
+  function drawStepView() {
+    var phi = +stepSl.value, q = Math.min(3, Math.floor(phi)), t = phi - q;
+    var target = phi * 90;
+    var showL = pmode !== "warp", showW = pmode !== "lin";
+    var pL = q + t, pW = q + warpPoly(t);
+    var dL = diagPoint(pL), dW = diagPoint(pW), cL = onCircle(dL), cW = onCircle(dW);
+    var aL = angleOfP(pL), aW = angleOfP(pW);
+
+    pl(gA, arcPts(0, target, R + 8), "arc");
+    walkTo(showL ? pL : pW);
+    if (showL && showW && Math.abs(aW - aL) > 0.05) pl(gA, arcPts(aL, aW, R), "gap");
+    if (showL) el("line", { x1: X(0), y1: Y(0), x2: X(cL[0]), y2: Y(cL[1]), "class": "ray" }, gA);
+    if (showW) el("line", { x1: X(0), y1: Y(0), x2: X(cW[0]), y2: Y(cW[1]), "class": "ray-w" }, gA);
+    if (consChk.checked) construct(showL ? dL : dW);
+    if (showL) {
+      el("circle", { cx: X(cL[0]), cy: Y(cL[1]), r: 5, "class": "dot-d" }, gA);
+      el("circle", { cx: X(dL[0]), cy: Y(dL[1]), r: 6, "class": "dot-d" }, gA);
+    }
+    if (showW) {
+      el("circle", { cx: X(dW[0]), cy: Y(dW[1]), r: 5, "class": "dot-w" }, gA);
+      el("circle", { cx: X(cW[0]), cy: Y(cW[1]), r: 6, "class": "dot-a" }, gA);
+    }
+    cornerLabels();
+    var ly = 20;
+    if (showL) { tx(gA, 10, ly, "linear t", 10, "t-d"); ly += 15; }
+    if (showW) { tx(gA, 10, ly, "warped t", 10, "t-a"); ly += 15; }
+    if (showL && showW) tx(gA, 10, ly, "gap", 10, "t-g");
+
+    var html = row("", "phase φ", fmt(phi, 3) + " of 4") +
+               row("", "quadrant, t", "Q" + q + ", " + fmt(t, 3)) +
+               row("", "target φ·90°", fmt(target, 2) + "°");
+    function block(cls, name, d, ang, f) {
+      var u = unitInfo(d);
+      return "<hr>" +
+        row(cls, name + " f", fmt(f, 4)) +
+        row("", "w, r = √D", fmt(u.w, 4) + ", " + fmt(u.r, 4)) +
+        row("", "cos, sin", fmt(u.cos, 4) + ", " + fmt(u.sin, 4)) +
+        row(cls, "angle", fmt(ang, 2) + "°") +
+        row("", "off target", signed(ang - target, 3) + "°");
+    }
+    if (showL) html += block("d", "linear", dL, aL, t);
+    if (showW) html += block("a", "warped", dW, aW, warpPoly(t));
+    if (showL && showW) html += "<hr>" + row("g", "gap (warped − linear)", signed(aW - aL, 3) + "°");
+    readAim.innerHTML = html;
+    stepOut.textContent = fmt(phi, 3);
+  }
 
   function drawAim() {
     gA.textContent = "";
     base(gA);
-    var th = (Math.atan2(st.y, st.x) * DEG + 360) % 360;
-    var ps = pseudo(st.x, st.y);
-    var a = Math.abs(st.x) + Math.abs(st.y), h = Math.hypot(st.x, st.y);
-    var cx = st.x / h * R, cy = st.y / h * R, dx = st.x / a * R, dy = st.y / a * R;
-    var pts = [], i, steps = Math.max(2, Math.ceil(th / 2));
-    for (i = 0; i <= steps; i++) {
-      var t = th * i / steps / DEG;
-      pts.push(X(Math.cos(t) * (R + 8)) + "," + Y(Math.sin(t) * (R + 8)));
-    }
-    el("polyline", { points: pts.join(" "), "class": "arc" }, gA);
-    var wp = [V[0]];
-    for (i = 1; i <= ps.q; i++) wp.push(V[i]);
-    wp.push([dx, dy]);
-    el("polyline", { points: wp.map(function (v) { return X(v[0]) + "," + Y(v[1]); }).join(" "), "class": "walk" }, gA);
-    el("line", { x1: X(0), y1: Y(0), x2: X(cx), y2: Y(cy), "class": "ray" }, gA);
-    el("circle", { cx: X(cx), cy: Y(cy), r: 6, "class": "dot-a" }, gA);
-    el("circle", { cx: X(dx), cy: Y(dy), r: 6, "class": "dot-d" }, gA);
-    [["0", R + 10, -18, "start"], ["1", 6, R + 14, "start"], ["2", -R - 8, -4, "end"], ["3", 6, -R - 8, "start"]]
-      .forEach(function (l) { tx(gA, X(l[1]), Y(l[2]), l[0], 13, "t-d t-b", l[3]); });
-    tx(gA, 10, 20, "arc: angle", 10, "t-a");
-    tx(gA, 10, 35, "diagonal: 0 to 4", 10, "t-d");
-
-    var w = Math.abs(st.y) / a;
-    var tArc = th / 90 - Math.floor(th / 90);
-    var pw = warpPoly(tArc);
-    readAim.innerHTML =
-      "<dt>x, y</dt><dd>" + fmt(st.x, 0) + ", " + fmt(st.y, 0) + "</dd>" +
-      "<dt>quadrant</dt><dd>Q" + ps.q + "</dd>" +
-      "<dt>w = |y|/(|x|+|y|)</dt><dd>" + fmt(w, 4) + "</dd>" +
-      "<dt>walked f</dt><dd>" + fmt(ps.f, 4) + (ps.q % 2 ? " = 1−w" : " = w") + "</dd><hr>" +
-      "<dt class=\"d\">diagonal phase</dt><dd class=\"d\">" + fmt(ps.p, 4) + " of 4</dd>" +
-      "<dt class=\"a\">arc phase</dt><dd class=\"a\">" + fmt(th / 90, 4) + " of 4</dd>" +
-      "<dt>read as angle, off by</dt><dd>" + fmt((ps.p - th / 90) * 90, 2) + "°</dd><hr>" +
-      "<dt class=\"d\">P_w(arc t)</dt><dd class=\"d\">" + fmt(pw, 4) + "</dd>" +
-      "<dt>|P_w(arc t) − f|</dt><dd>" + Math.abs(pw - ps.f).toExponential(1) + "</dd>";
-    aimOut.textContent = Math.round(th) % 360 + "°";
-    aimSl.value = Math.round(th) % 360;
+    if (view === "aim") drawAimView(); else drawStepView();
   }
   function pointer(ev) {
     var r = svgA.getBoundingClientRect();
     var x = (ev.clientX - r.left) / r.width * 340 - C;
     var y = C - (ev.clientY - r.top) / r.height * 340;
     if (Math.abs(x) + Math.abs(y) < 6) return;
-    st.x = x; st.y = y; drawAim();
+    if (view === "aim") { st.x = x; st.y = y; }
+    else {
+      // warped-only: put the warped point under the pointer's direction; otherwise the linear point
+      var th = (Math.atan2(y, x) * DEG + 360) % 360;
+      stepSl.value = (pmode === "warp" ? th / 90 : pseudo(x, y).p).toFixed(3);
+    }
+    drawAim();
   }
   var down = false;
   svgA.addEventListener("pointerdown", function (e) { down = true; svgA.setPointerCapture(e.pointerId); pointer(e); });
@@ -1215,6 +1330,25 @@ arctan_adj(x) = x·(0.9999997567 − 0.3332778034x² + 0.1989157444x⁴ − 0.13
   aimSl.addEventListener("input", function () {
     var t = Number(aimSl.value) / DEG;
     st.x = Math.cos(t) * 100; st.y = Math.sin(t) * 100; drawAim();
+  });
+  stepSl.addEventListener("input", drawAim);
+  consChk.addEventListener("change", drawAim);
+  function setView(v) {
+    view = v;
+    vAim.setAttribute("aria-pressed", v === "aim");
+    vStep.setAttribute("aria-pressed", v === "step");
+    aimCtl.hidden = v !== "aim";
+    stepCtl.hidden = pmSeg.hidden = v !== "step";
+    drawAim();
+  }
+  vAim.addEventListener("click", function () { setView("aim"); });
+  vStep.addEventListener("click", function () { setView("step"); });
+  Object.keys(pBtn).forEach(function (k) {
+    pBtn[k].addEventListener("click", function () {
+      pmode = k;
+      Object.keys(pBtn).forEach(function (j) { pBtn[j].setAttribute("aria-pressed", j === k); });
+      drawAim();
+    });
   });
   drawAim();
 
