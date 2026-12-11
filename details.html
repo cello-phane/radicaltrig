@@ -1165,7 +1165,7 @@ arctan_adj(x) = x·(0.9999997567 − 0.3332778034x² + 0.1989157444x⁴ − 0.13
   function drawU() {
     var deg = +uSl.value, u = deg / DEG, sn = Math.sin(u), cs = Math.cos(u);
     var t = deg / 90, w = sn / (sn + cs), wp = warpPoly(t);
-    var ratio = deg === 90 ? "∞ (pole)" : fmt(w / (1 - w), 7);
+    var ratio = deg === 90 ? "∞ (pole)" : fmt(wp / (1 - wp), 7);
     var tan = deg === 90 ? "∞ (pole)" : fmt(Math.tan(u), 7);
     uOut.textContent = deg + "°";
     readU.innerHTML =
