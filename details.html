@@ -1243,8 +1243,8 @@ arctan_adj(x) = x·(0.9999997567 − 0.3332778034x² + 0.1989157444x⁴ − 0.13
     walkTo(ps.p);
     el("line", { x1: X(0), y1: Y(0), x2: X(c[0]), y2: Y(c[1]), "class": "ray" }, gA);
     if (consChk.checked) construct(d);
-    el("circle", { cx: X(c[0]), cy: Y(c[1]), r: 6, "class": "dot-a" }, gA);
-    el("circle", { cx: X(d[0]), cy: Y(d[1]), r: 6, "class": "dot-d" }, gA);
+    //el("circle", { cx: X(c[0]), cy: Y(c[1]), r: 6, "class": "dot-a" }, gA);
+    //el("circle", { cx: X(d[0]), cy: Y(d[1]), r: 6, "class": "dot-d" }, gA);
     cornerLabels();
     tx(gA, 10, 20, "arc: angle", 10, "t-a");
     tx(gA, 10, 35, "diagonal: 0 to 4", 10, "t-d");
@@ -1280,14 +1280,14 @@ arctan_adj(x) = x·(0.9999997567 − 0.3332778034x² + 0.1989157444x⁴ − 0.13
     if (showL) el("line", { x1: X(0), y1: Y(0), x2: X(cL[0]), y2: Y(cL[1]), "class": "ray" }, gA);
     if (showW) el("line", { x1: X(0), y1: Y(0), x2: X(cW[0]), y2: Y(cW[1]), "class": "ray-w" }, gA);
     if (consChk.checked) construct(showL ? dL : dW);
-    if (showL) {
-      el("circle", { cx: X(cL[0]), cy: Y(cL[1]), r: 5, "class": "dot-d" }, gA);
-      el("circle", { cx: X(dL[0]), cy: Y(dL[1]), r: 6, "class": "dot-d" }, gA);
-    }
-    if (showW) {
-      el("circle", { cx: X(dW[0]), cy: Y(dW[1]), r: 5, "class": "dot-w" }, gA);
-      el("circle", { cx: X(cW[0]), cy: Y(cW[1]), r: 6, "class": "dot-a" }, gA);
-    }
+    //if (showL) {
+    //  el("circle", { cx: X(cL[0]), cy: Y(cL[1]), r: 5, "class": "dot-d" }, gA);
+    //  el("circle", { cx: X(dL[0]), cy: Y(dL[1]), r: 6, "class": "dot-d" }, gA);
+    //}
+    //if (showW) {
+    //  el("circle", { cx: X(dW[0]), cy: Y(dW[1]), r: 5, "class": "dot-w" }, gA);
+    //  el("circle", { cx: X(cW[0]), cy: Y(cW[1]), r: 6, "class": "dot-a" }, gA);
+    //}
     cornerLabels();
     var ly = 20;
     if (showL) { tx(gA, 10, ly, "linear t", 10, "t-d"); ly += 15; }
