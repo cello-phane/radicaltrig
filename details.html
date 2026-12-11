@@ -402,6 +402,15 @@ html[data-theme="dark"] svg [style*="stroke: #1a1a24"] {
 
 /* ── §2 interactive figures ── */
 .ix-cols{align-items:start;}
+.fig-ctl [hidden]{display:none !important;}
+.chk{display:flex;align-items:center;gap:.4rem;margin-top:.45rem;font-family:'Martian Mono',monospace;font-size:.6rem;color:var(--ghost);cursor:pointer;}
+.chk input{accent-color:var(--gold);}
+.ix .leg{stroke:var(--ghost);stroke-width:1;stroke-dasharray:3 3;}
+.ix .rseg{stroke:var(--gold);stroke-width:2.5;stroke-linecap:round;}
+.ix .ray-w{stroke:var(--teal);stroke-width:1.2;stroke-dasharray:6 4;}
+.ix .gap{fill:none;stroke:var(--gold);stroke-width:4;stroke-linecap:round;}
+.ix .dot-w{fill:var(--fig-bg);stroke:var(--teal);stroke-width:2.5;}
+.ix text.t-g{fill:var(--gold);}
 .ix{touch-action:none;user-select:none;-webkit-user-select:none;}
 .ix.drag{cursor:crosshair;}
 .ix .axis{stroke:var(--rule);stroke-width:1;}
