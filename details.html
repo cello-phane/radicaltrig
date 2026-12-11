@@ -573,7 +573,8 @@ tan u = w / (1 − w)                  <span class="c">← exact, one divide</sp
 w     = |y| / (|x| + |y|)            <span class="c">← from any point (x, y): r_arctan, §7</span>
 </div>
 
-<p>So <strong>w</strong> is where the ray at angle u crosses the diagonal, the <em>dangent</em> of u. The forward path goes angle → crossing → circle, and the inverse goes circle → crossing → angle. Only the step between angle and crossing needs a polynomial.</p>
+<p>So <strong>w</strong> is where the ray at angle u crosses the diagonal, the <em>dangent</em> of u. The forward path goes angle → crossing → circle, 
+  and the inverse goes circle → crossing → angle. Only the step between angle and crossing needs a polynomial.</p>
 
 <h3>The warp, checked against trigonometry</h3>
 <div class="cols ix-cols">
@@ -1173,7 +1174,7 @@ arctan_adj(x) = x·(0.9999997567 − 0.3332778034x² + 0.1989157444x⁴ − 0.13
       "<dt class=\"d\">w = sin/(sin+cos)</dt><dd class=\"d\">" + fmt(w, 7) + "</dd>" +
       "<dt class=\"d\">P_w(t)</dt><dd class=\"d\">" + fmt(wp, 7) + "</dd>" +
       "<dt>|P_w − w|</dt><dd>" + Math.abs(wp - w).toExponential(2) + "</dd><hr>" +
-      "<dt class=\"g\">w / (1 − w)</dt><dd class=\"g\">" + ratio + "</dd>" +
+      "<dt class=\"g\">P_w / (1 − P_w)</dt><dd class=\"g\">" + ratio + "</dd>" +
       "<dt class=\"a\">tan u</dt><dd class=\"a\">" + tan + "</dd>";
   }
   uSl.addEventListener("input", drawU);
