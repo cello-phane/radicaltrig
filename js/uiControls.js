@@ -483,7 +483,8 @@ sin(θ) = ${formatValue(rs)}
 cos(θ) = ${formatValue(rc)}
 _______________________________
 Recovered t (rau_invpolyf) = ${formatValue(recoveredT)}
-  true t (exact)           = ${formatValue(trueT)}  (diff: ${(recoveredT - trueT).toExponential(2)})`;
+  true t (exact)           = ${formatValue(trueT)}  
+  (diff: ${(recoveredT - trueT).toExponential(2)})`;
 }
 
 /**

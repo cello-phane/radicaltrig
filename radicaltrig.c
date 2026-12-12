@@ -410,24 +410,18 @@ float rau_atan2f(float y, float x, int *err) {
         return (x > 0.0f) ? 0.0f : 2.0f;
     }
 
-    if (x == 0.0f) {
-        if (y > 0.0f) return 1.0f;
-        if (y < 0.0f) return 3.0f;
-        if (err) *err = 1;
-        return NAN;
-    }
+    float ax = fabsf(x), ay = fabsf(y);
+    float hi = ax > ay ? ax : ay;
+    float lo = ax > ay ? ay : ax;
+    float r  = lo / hi;                 // [0,1]; hi > 0 since (0,0) was rejected
 
-    int q = (x >= 0.0f) ? (y >= 0.0f ? 0 : 3) : (y >= 0.0f ? 1 : 2);
-    float t = fabsf(y / x);
-    float w = t / (1.0f + t);
-
-    float frac = rau_invpolyf(w, err);
+    float a = rau_invpolyf(r / (1.0f + r), err);   // w in [0, 0.5]
     if (err && *err) return NAN;
 
-    if (q == 0) return        frac;
-    if (q == 1) return 1.0f + (1.0f - frac);
-    if (q == 2) return 2.0f + frac;
-    return             3.0f + (1.0f - frac);
+    if (ay > ax)  a = 1.0f - a;
+    if (x < 0.0f) a = 2.0f - a;
+    if (y < 0.0f) a = 4.0f - a;
+    return a < 4.0f ? a : 0.0f;
 }
 
 // Single-argument arctan, RAU in [-1,1].
@@ -440,13 +434,7 @@ float rau_atanf(float x, int *err) {
     float ax = fabsf(x);
     float a;
     if (ax > 1.0f) {
-#ifdef __SSE__
-        float inv;
-        _mm_store_ss(&inv, _mm_rcp_ss(_mm_set_ss(ax)));
-        inv = inv * RT_FMAF(-ax, inv, 2.0f);   // one Newton step
-#else
         float inv = 1.0f / ax;
-#endif
         a = ((float)M_PI_2 - rau_atanf_polyf(inv)) * (float)M_2_PI;
     } else {
         a = rau_atanf_polyf(ax) * (float)M_2_PI;
