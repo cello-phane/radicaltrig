@@ -187,7 +187,7 @@ em{font-style:italic;}
   border-radius:0 3px 3px 0;
 }
 .formula .c{color:var(--ghost);}
-.formula .hi{color:var(--gold);font-weight:500;}
+.formula .hi{color:var(--gold);font-weight:100;}
 .formula .tl{color:var(--teal);}
 .formula .rd{color:var(--red);}
 
@@ -217,7 +217,7 @@ em{font-style:italic;}
 /* ── precision badges ── */
 .prec{
   font-family:'Martian Mono',monospace;
-  font-size:.6rem;
+  font-size:1.0rem;
   padding:.1rem .4rem;
   border-radius:2px;
   vertical-align:.1em;
@@ -406,21 +406,21 @@ html[data-theme="dark"] svg [style*="stroke: #1a1a24"] {
 .chk{display:flex;align-items:center;gap:.4rem;margin-top:.45rem;font-family:'Martian Mono',monospace;font-size:.6rem;color:var(--ghost);cursor:pointer;}
 .chk input{accent-color:var(--gold);}
 .ix .leg{stroke:var(--ghost);stroke-width:1;stroke-dasharray:3 3;}
-.ix .rseg{stroke:var(--gold);stroke-width:2.5;stroke-linecap:round;}
+.ix .rseg{stroke:var(--gold);stroke-width:1.5;stroke-linecap:round;}
 .ix .ray-w{stroke:var(--teal);stroke-width:1.2;stroke-dasharray:6 4;}
 .ix .gap{fill:none;stroke:var(--gold);stroke-width:4;stroke-linecap:round;}
-.ix .dot-w{fill:var(--fig-bg);stroke:var(--teal);stroke-width:2.5;}
+.ix .dot-w{fill:var(--fig-bg);stroke:var(--teal);stroke-width:1.0;}
 .ix text.t-g{fill:var(--gold);}
 .ix{touch-action:none;user-select:none;-webkit-user-select:none;}
 .ix.drag{cursor:crosshair;}
 .ix .axis{stroke:var(--rule);stroke-width:1;}
-.ix .ring{fill:none;stroke:var(--teal);stroke-width:1.5;opacity:.55;}
-.ix .dia{fill:var(--lpur);fill-opacity:.7;stroke:var(--pur);stroke-width:1.5;}
+.ix .ring{fill:none;stroke:var(--teal);stroke-width:1.0;opacity:.55;}
+.ix .dia{fill:var(--lpur);fill-opacity:.7;stroke:var(--pur);stroke-width:0.5;}
 .ix .ray{stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3;opacity:.5;}
-.ix .arc{fill:none;stroke:var(--teal);stroke-width:4;stroke-linecap:round;}
-.ix .walk{fill:none;stroke:var(--pur);stroke-width:4;stroke-linecap:round;stroke-linejoin:round;}
-.ix .dot-a{fill:var(--teal);stroke:var(--fig-bg);stroke-width:2;}
-.ix .dot-d{fill:var(--pur);stroke:var(--fig-bg);stroke-width:2;}
+.ix .arc{fill:none;stroke:var(--teal);stroke-width:1;stroke-linecap:round;}
+.ix .walk{fill:none;stroke:var(--pur);stroke-width:1;stroke-linecap:round;stroke-linejoin:round;}
+.ix .dot-a{fill:var(--teal);stroke:var(--grn);stroke-width:2;}
+.ix .dot-d{fill:var(--pur);stroke:var(--grn);stroke-width:2;}
 .ix .wedge{stroke:var(--teal);stroke-width:1;opacity:.55;}
 .ix .bar-a{fill:var(--teal);}
 .ix .bar-d{fill:var(--pur);}
@@ -432,7 +432,7 @@ html[data-theme="dark"] svg [style*="stroke: #1a1a24"] {
 .ctl{display:flex;justify-content:space-between;font-family:'Martian Mono',monospace;font-size:.62rem;color:var(--ghost);margin:.15rem 0 .25rem;}
 .ctl-range{width:100%;accent-color:var(--gold);display:block;}
 .seg{display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.45rem;}
-.seg button{background:transparent;border:1px solid var(--rule);border-radius:99px;padding:.25rem .65rem;cursor:pointer;color:var(--ghost);font-family:'Martian Mono',monospace;font-size:.6rem;}
+.seg button{background:transparent;border:1px solid var(--rule);border-radius:99px;padding:.25rem .65rem;cursor:pointer;color:var(--rule);font-family:'Martian Mono',monospace;font-size:.6rem;}
 .seg button[aria-pressed="true"]{border-color:var(--gold);color:var(--gold);}
 .fig-note{font-family:'Martian Mono',monospace;font-size:.6rem;color:var(--ghost);padding:.45rem .8rem;margin:0;border-top:1px solid var(--rule);}
 .read{display:grid;grid-template-columns:auto 1fr;gap:.3rem 1rem;font-family:'Martian Mono',monospace;font-size:.66rem;line-height:1.4;}
@@ -472,23 +472,23 @@ html[data-theme="dark"] svg [style*="stroke: #1a1a24"] {
 
   <!-- §1a: The diagonal -->
   <g transform="translate(60,30)">
-    <text x="90" y="16" font-size="11" fill="#b8b2a4" letter-spacing="2" text-anchor="middle">THE DIAGONAL</text>
+    <text x="90" y="16" font-size="8" fill="#b8b2a4" letter-spacing="2" text-anchor="middle">THE DIAGONAL</text>
     <!-- unit square -->
     <rect x="20" y="30" width="140" height="140" fill="none" stroke="#d4cfc4" stroke-width="1" stroke-dasharray="4,4"/>
     <polygon points="20,170 160,30" fill="#eef2fa" opacity="0.5"/>
     <!-- diagonal line -->
     <line x1="160" y1="170" x2="20" y2="30" stroke="#4a2878" stroke-width="2"/>
-    <circle cx="160" cy="170" r="5" fill="#1a3870"/>
-    <circle cx="20" cy="30" r="5" fill="#1a3870"/>
-    <circle cx="90" cy="100" r="6" fill="#9a7030"/>
+    <circle cx="160" cy="170" r="3" fill="#1a3870"/>
+    <circle cx="20" cy="30" r="3" fill="#1a3870"/>
+    <circle cx="90" cy="100" r="3" fill="#9a7030"/>
     <!-- labels -->
-    <text x="6" y="25" font-size="10" fill="#1a3870">(0,1)</text>
-    <text x="145" y="160" font-size="10" fill="#1a3870">(1,0)</text>
-    <text x="98" y="97" font-size="10" fill="#9a7030">w</text>
-    <text x="0" y="200" font-size="9" fill="#9a7030">w = t at parameter t ∈ [0,1]</text>
+    <text x="6" y="25" font-size="8" fill="#1a3870">(0,1)</text>
+    <text x="145" y="160" font-size="8" fill="#1a3870">(1,0)</text>
+    <text x="98" y="97" font-size="8" fill="#9a7030">w</text>
+    <text x="0" y="200" font-size="7" fill="#9a7030">w = t at parameter t ∈ [0,1]</text>
     <!-- axis labels -->
-    <text x="90" y="185" font-size="9" fill="#1a5830" text-anchor="middle">cos direction →</text>
-    <text x="5" y="100" font-size="9" fill="#1a5830" text-anchor="middle" transform="rotate(-90,5,100)">sin direction ↑</text>
+    <text x="90" y="185" font-size="5" fill="#1a5830" text-anchor="middle">cos direction →</text>
+    <text x="5" y="100" font-size="5" fill="#1a5830" text-anchor="middle" transform="rotate(-90,5,100)">sin direction ↑</text>
   </g>
 
   <!-- divider -->
@@ -496,7 +496,7 @@ html[data-theme="dark"] svg [style*="stroke: #1a1a24"] {
 
   <!-- §1b: The warp -->
   <g transform="translate(260,30)">
-    <text x="95" y="16" font-size="11" fill="#b8b2a4" letter-spacing="2" text-anchor="middle">THE WARP  w(t)</text>
+    <text x="95" y="16" font-size="8" fill="#b8b2a4" letter-spacing="2" text-anchor="middle">THE WARP  w(t)</text>
     <!-- axes -->
     <line x1="20" y1="170" x2="190" y2="170" stroke="#d4cfc4" stroke-width="1"/>
     <line x1="20" y1="170" x2="20" y2="20" stroke="#d4cfc4" stroke-width="1"/>
@@ -504,16 +504,16 @@ html[data-theme="dark"] svg [style*="stroke: #1a1a24"] {
     <line x1="20" y1="170" x2="170" y2="20" stroke="#d4cfc4" stroke-width="1" stroke-dasharray="4,4"/>
     <!-- warp curve — approximate with bezier -->
     <path id="warpCurve" d="M20,170 L170,20"
-          fill="none" stroke="#4a2878" stroke-width="2.5"/>
+          fill="none" stroke="#4a2878" stroke-width="1.5"/>
     <!-- fixed point -->
-    <circle cx="95" cy="95" r="5" fill="#9a7030"/>
-    <text x="106" y="102" font-size="11" fill="#9a7030">w(½)=½</text>
+    <circle cx="95" cy="95" r="2" fill="#9a7030"/>
+    <text x="106" y="102" font-size="8" fill="#9a7030">w(½)=½</text>
     <!-- endpoint dots -->
-    <circle cx="20" cy="170" r="4" fill="#1a3870"/>
-    <circle cx="170" cy="20" r="4" fill="#1a3870"/>
+    <circle cx="20" cy="170" r="2" fill="#1a3870"/>
+    <circle cx="170" cy="20" r="2" fill="#1a3870"/>
     <!-- axis labels -->
-    <text x="190" y="174" font-size="9" fill="#b8b2a4">t</text>
-    <text x="6" y="30" font-size="9" fill="#b8b2a4">w</text>
+    <text x="190" y="174" font-size="8" fill="#b8b2a4">t</text>
+    <text x="6" y="30" font-size="6" fill="#b8b2a4">w</text>
     <!-- tick marks -->
     <line x1="95" y1="168" x2="95" y2="172" stroke="#b8b2a4" stroke-width="1"/>
     <text x="93" y="182" font-size="8" fill="#b8b2a4" text-anchor="middle">½</text>
@@ -526,29 +526,29 @@ html[data-theme="dark"] svg [style*="stroke: #1a1a24"] {
 
   <!-- §1c: The projection -->
   <g transform="translate(500,30)">
-    <text x="100" y="16" font-size="11" fill="#b8b2a4" letter-spacing="2" text-anchor="middle">THE PROJECTION</text>
+    <text x="100" y="16" font-size="8" fill="#b8b2a4" letter-spacing="2" text-anchor="middle">THE PROJECTION</text>
     <!-- axes -->
     <line x1="20" y1="100" x2="200" y2="100" stroke="#d4cfc4" stroke-width="1"/>
     <line x1="110" y1="20" x2="110" y2="190" stroke="#d4cfc4" stroke-width="1"/>
     <!-- unit circle -->
     <circle cx="110" cy="100" r="80" fill="none" stroke="#d4cfc4" stroke-width="1" stroke-dasharray="3,4"/>
     <!-- Q0 arc -->
-    <path d="M190,100 A80,80 0 0,0 110,20" fill="none" stroke="#1a7068" stroke-width="3"/>
+    <path d="M190,100 A80,80 0 0,0 110,20" fill="none" stroke="#1a7068" stroke-width="1"/>
     <!-- sample point at ~35deg -->
-    <circle cx="175" cy="54" r="6" fill="#9a7030"/>
+    <circle cx="175" cy="54" r="3" fill="#9a7030"/>
     <!-- projection lines -->
     <line x1="110" y1="100" x2="175" y2="54" stroke="#9a7030" stroke-width="1.5"/>
     <line x1="175" y1="54" x2="175" y2="100" stroke="#1a3870" stroke-width="1" stroke-dasharray="3,3"/>
     <line x1="110" y1="54" x2="175" y2="54" stroke="#1a5830" stroke-width="1" stroke-dasharray="3,3"/>
     <!-- labels -->
-    <text x="148" y="80" font-size="9" fill="#1a3870">w/√D</text>
-    <text x="115" y="50" font-size="9" fill="#1a5830">(1-w)/√D</text>
+    <text x="148" y="80" font-size="6" fill="#1a3870">w/√D</text>
+    <text x="115" y="50" font-size="6" fill="#1a5830">(1-w)/√D</text>
     <!-- D label -->
-    <text x="24" y="200" font-size="9" fill="#4a2878">D = (1-w)²+w² ∈ [½,1]</text>
-    <text x="24" y="213" font-size="9" fill="#4a2878">1/√D ∈ [1, √2]</text>
+    <text x="24" y="200" font-size="6" fill="#4a2878">D = (1-w)²+w² ∈ [½,1]</text>
+    <text x="24" y="213" font-size="6" fill="#4a2878">1/√D ∈ [1, √2]</text>
     <!-- cardinal dots -->
-    <circle cx="190" cy="100" r="4" fill="#1a3870"/>
-    <circle cx="110" cy="20"  r="4" fill="#1a3870"/>
+    <circle cx="190" cy="100" r="2" fill="#1a3870"/>
+    <circle cx="110" cy="20"  r="2" fill="#1a3870"/>
   </g>
 </svg>
 <figcaption>Fig 1 — Diagonal parameter w, warp correction, and unit-circle projection</figcaption>
@@ -645,33 +645,33 @@ w     = |y| / (|x| + |y|)            <span class="c">← from any point (x, y): 
     <path d="M0,0 L-110,0 A110,110 0 0,0 0,110 Z" fill="#fdf6e3" opacity="0.6"/>
     <path d="M0,0 L0,110 A110,110 0 0,0 110,0 Z" fill="#f4f0fa" opacity="0.6"/>
     <!-- circle -->
-    <circle cx="0" cy="0" r="110" fill="none" stroke="#d4cfc4" stroke-width="1.5"/>
+    <circle cx="0" cy="0" r="110" fill="none" stroke="#d4cfc4" stroke-width="0.75"/>
     <!-- axes -->
     <line x1="-125" y1="0" x2="125" y2="0" stroke="#d4cfc4" stroke-width="1"/>
     <line x1="0" y1="-125" x2="0" y2="125" stroke="#d4cfc4" stroke-width="1"/>
     <!-- arc segments coloured -->
-    <path d="M110,0 A110,110 0 0,0 0,-110"   fill="none" stroke="#1a3870" stroke-width="4"/>
-    <path d="M0,-110 A110,110 0 0,0 -110,0"  fill="none" stroke="#1a5830" stroke-width="4"/>
-    <path d="M-110,0 A110,110 0 0,0 0,110"   fill="none" stroke="#9a7030" stroke-width="4"/>
-    <path d="M0,110 A110,110 0 0,0 110,0"    fill="none" stroke="#4a2878" stroke-width="4"/>
+    <path d="M110,0 A110,110 0 0,0 0,-110"   fill="none" stroke="#1a3870" stroke-width="1"/>
+    <path d="M0,-110 A110,110 0 0,0 -110,0"  fill="none" stroke="#1a5830" stroke-width="1"/>
+    <path d="M-110,0 A110,110 0 0,0 0,110"   fill="none" stroke="#9a7030" stroke-width="1"/>
+    <path d="M0,110 A110,110 0 0,0 110,0"    fill="none" stroke="#4a2878" stroke-width="1"/>
     <!-- cardinal dots -->
-    <circle cx="110" cy="0"   r="6" fill="#1a1a24"/>
-    <circle cx="0"   cy="-110" r="6" fill="#1a1a24"/>
-    <circle cx="-110" cy="0"  r="6" fill="#1a1a24"/>
-    <circle cx="0"   cy="110"  r="6" fill="#1a1a24"/>
+    <circle cx="110" cy="0"   r="3" fill="#1a1a24"/>
+    <circle cx="0"   cy="-110" r="3" fill="#1a1a24"/>
+    <circle cx="-110" cy="0"  r="3" fill="#1a1a24"/>
+    <circle cx="0"   cy="110"  r="3" fill="#1a1a24"/>
     <!-- cardinal labels -->
-    <text x="118" y="5"   font-size="11" fill="#1a3870">0</text>
-    <text x="5"   y="-115" font-size="11" fill="#1a5830">1</text>
-    <text x="-132" y="5"  font-size="11" fill="#9a7030">2</text>
-    <text x="5"   y="125"  font-size="11" fill="#4a2878">3</text>
+    <text x="118" y="5"   font-size="8" fill="#1a3870">0</text>
+    <text x="5"   y="-115" font-size="8" fill="#1a5830">1</text>
+    <text x="-132" y="5"  font-size="8" fill="#9a7030">2</text>
+    <text x="5"   y="125"  font-size="8" fill="#4a2878">3</text>
     <!-- quadrant labels -->
-    <text x="55"  y="-45"  font-size="10" fill="#1a3870" text-anchor="middle">Q0</text>
-    <text x="-45" y="-45"  font-size="10" fill="#1a5830" text-anchor="middle">Q1</text>
-    <text x="-45" y="55"   font-size="10" fill="#9a7030" text-anchor="middle">Q2</text>
-    <text x="55"  y="55"   font-size="10" fill="#4a2878" text-anchor="middle">Q3</text>
+    <text x="55"  y="-45"  font-size="8" fill="#1a3870" text-anchor="middle">Q0</text>
+    <text x="-45" y="-45"  font-size="8" fill="#1a5830" text-anchor="middle">Q1</text>
+    <text x="-45" y="55"   font-size="8" fill="#9a7030" text-anchor="middle">Q2</text>
+    <text x="55"  y="55"   font-size="8" fill="#4a2878" text-anchor="middle">Q3</text>
     <!-- warp direction arrows -->
-    <text x="80"  y="-75"  font-size="8" fill="#1a3870">w→</text>
-    <text x="-90" y="-60"  font-size="8" fill="#1a5830">←w</text>
+    <text x="72"  y="-67"  font-size="8" fill="#1a3870">w→</text>
+    <text x="-85" y="-65"  font-size="8" fill="#1a5830">←w</text>
     <text x="-85" y="70"   font-size="8" fill="#9a7030">w→</text>
     <text x="72"  y="72"   font-size="8" fill="#4a2878">←w</text>
   </g>
@@ -1358,11 +1358,11 @@ arctan_adj(x) = x·(0.9999997567 − 0.3332778034x² + 0.1989157444x⁴ − 0.13
   drawAim();
 
   /* ══ figure + SVG text scaling with the font-size slider ═════════════ */
-  var K              = 1.25;  // px per viewBox unit at 100%
+  var K              = 1.5;  // px per viewBox unit at 100%
   var PPU_STEP       = 0.125; // width snaps in 1/8 px-per-unit steps
   var SCALE_MIN      = 0.85;  // figure width stops shrinking below this slider value
   var SCALE_MAX      = 1.6;   // figure width stops growing above this slider value
-  var TEXT_BOOST_MAX = 1.4;   // max text growth relative to its shapes
+  var TEXT_BOOST_MAX = 1.2;   // max text growth relative to its shapes
 
   function layoutFigures(s) {
     var ws = Math.min(SCALE_MAX, Math.max(SCALE_MIN, s));
