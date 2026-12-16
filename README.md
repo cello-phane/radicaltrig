@@ -10,7 +10,7 @@
 [Trigonometric ratios and formulas](https://youtu.be/TJr4YfEgVuk)  
 
 ### Library & Demo
-[C/JS/GLSL source](radicaltrig.c) · [Interactive demo](https://cello-phane.github.io/radicaltrig/index.html)
+[C/JS/GLSL source](radicaltrig.c) · [Details for implementation in code](https://cello-phane.github.io/radicaltrig/details.html)
 
 ### GPU(shadertoy)  
 [2D demo](https://www.shadertoy.com/view/WXGfD3)  
