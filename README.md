@@ -18,3 +18,6 @@
 Graph:  
 [Geogebra](https://www.geogebra.org/calculator/kvnpt4f3)  
 [Desmos](https://www.desmos.com/calculator/cjvzxecfyk)
+[Desmos (Radian version)](https://www.desmos.com/calculator/cjvzxecfyk)
+[Tangent (and arc to diagonal utility)](https://www.desmos.com/calculator/3uuvrbz00b)
+
