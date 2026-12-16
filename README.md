@@ -17,7 +17,7 @@
 [3D demo](https://www.shadertoy.com/view/WXVXDR)   
 Graph:  
 [Geogebra](https://www.geogebra.org/calculator/kvnpt4f3)  
-[Desmos](https://www.desmos.com/calculator/cjvzxecfyk)
-[Desmos (Radian version)](https://www.desmos.com/calculator/cjvzxecfyk)
-[Tangent (and arc to diagonal utility)](https://www.desmos.com/calculator/3uuvrbz00b)
+[Periodic graph](https://www.desmos.com/calculator/cjvzxecfyk)
+[Periodic graph Radian version](https://www.desmos.com/calculator/cjvzxecfyk)
+[Tangent graph and arc to diagonal utility](https://www.desmos.com/calculator/3uuvrbz00b)
 
