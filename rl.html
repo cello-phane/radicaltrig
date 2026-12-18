@@ -1,0 +1,546 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Radical lidar 3D</title>
+<meta name="claude:search" content="An interactive 3D WebGL scene of a neon green wireframe car on a glowing blue grid road. Lidar beams fan from its nose through a diamond that can morph into a circle, and stop at red obstacles or the road edge. Drag to orbit, scroll to zoom. Looks like a synthwave wireframe lidar visualisation.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;800&family=Share+Tech+Mono&display=swap">
+<style>
+/* Layout concept: one full-bleed WebGL stage, a title plate top-left, a live readout top-right, a control bar bottom-left.
+   A single deliberate dark look (neon wireframe on navy), so every colour is set explicitly. */
+:root {
+  --bg: #050824;
+  --panel: rgba(5, 10, 40, 0.84);
+  --panel-edge: #3dff86;
+  --ink: #d5e2ff;
+  --muted: #9db8f5;
+  --green: #5dffa0;
+  --green-soft: #c4f5da;
+  --cyan: #58dcff;
+  --orange: #ff9a5c;
+  --red: #ff3b5c;
+  --display: 'Orbitron', 'Share Tech Mono', ui-monospace, sans-serif;
+  --mono: 'Share Tech Mono', ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.4 var(--mono); overflow: hidden; }
+#stage { position: relative; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
+#stage:active { cursor: grabbing; }
+#stage:focus-visible { box-shadow: inset 0 0 0 2px var(--cyan); }
+canvas { display: block; width: 100%; height: 100%; }
+.plate, .chip, .bar {
+  box-sizing: border-box; background: var(--panel);
+  border: 2px solid var(--panel-edge); box-shadow: 0 0 22px rgba(61, 255, 134, 0.3), inset 0 0 16px rgba(61, 255, 134, 0.1);
+}
+.bar { position: absolute; }
+.top { position: absolute; top: 16px; left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px 16px; pointer-events: none; }
+.plate { flex: 0 1 620px; min-width: 0; padding: 14px 20px 16px; border-radius: 8px 24px 8px 24px; }
+.plate h1 { margin: 0; font: 800 clamp(24px, 4.6vw, 44px)/1.05 var(--display); letter-spacing: 0.04em; color: var(--green); text-shadow: 0 0 14px rgba(93, 255, 160, 0.55); text-wrap: balance; }
+.plate p { margin: 8px 0 0; font-size: clamp(14px, 1.9vw, 18px); color: var(--green-soft); }
+.chip { flex: 0 0 auto; padding: 10px 16px; border-radius: 6px 16px 6px 16px; min-width: 150px; }
+.chip dl { margin: 0; display: grid; grid-template-columns: auto auto; gap: 2px 14px; align-items: baseline; }
+.chip dt { color: var(--muted); font-size: 14px; }
+.chip dd { margin: 0; text-align: right; font: 700 18px var(--display); font-variant-numeric: tabular-nums; }
+.chip .o { color: var(--orange); } .chip .c { color: var(--cyan); } .chip .g { color: var(--green); }
+.bar { left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); max-width: 760px; padding: 12px 16px; border-radius: 8px; border-color: #2a4fe0; box-shadow: none; display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
+.bar label { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); }
+.bar output { color: var(--green); min-width: 2.4ch; font-variant-numeric: tabular-nums; }
+.bar input[type=range] { width: 120px; accent-color: #3dff86; }
+.bar input[type=checkbox] { accent-color: #3dff86; width: 18px; height: 18px; }
+.bar button { font: inherit; color: var(--ink); background: #0c1550; border: 1px solid #2a4fe0; border-radius: 6px; padding: 6px 14px; cursor: pointer; min-height: 36px; }
+.bar button:hover { border-color: var(--green); }
+.bar button:focus-visible, .bar input:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.credit { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); font-size: 13px; line-height: 1.5; color: var(--muted); text-align: right; max-width: 260px; pointer-events: none; display: none; }
+.credit a { color: var(--cyan); pointer-events: auto; }
+@media (min-width: 1100px) { .credit { display: block; } }
+#fallback { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; padding: 24px; text-align: center; color: var(--ink); }
+</style>
+
+<div id="stage" tabindex="0" aria-label="3D lidar scene. Drag or use the arrow keys to orbit, scroll or plus and minus to zoom.">
+  <canvas id="gl"></canvas>
+  <div id="fallback">This scene needs WebGL, which this browser or device has switched off.</div>
+  <div class="top">
+    <div class="plate">
+      <h1>RADICAL LIDAR</h1>
+      <p>Beams swept along a diamond. Direction = (1 − w, w).</p>
+    </div>
+    <div class="chip" aria-live="off">
+      <dl>
+        <dt>beams</dt><dd class="g" id="sBeams">25</dd>
+        <dt>obstacle hits</dt><dd class="o" id="sObs">0</dd>
+        <dt>road-edge hits</dt><dd class="c" id="sWall">0</dd>
+      </dl>
+    </div>
+  </div>
+  <form class="bar" onsubmit="return false" aria-label="Scene controls">
+    <label for="beams">beams per side <input id="beams" type="range" min="4" max="24" step="1" value="12"><output id="beamsOut">12</output></label>
+    <label for="norm">diamond → circle <input id="norm" type="range" min="0" max="1" step="0.01" value="0"><output id="normOut">0.00</output></label>
+    <label for="speed">speed <input id="speed" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+    <label for="warp"><input id="warp" type="checkbox"> uniform angle</label>
+    <label for="sway"><input id="sway" type="checkbox" checked> sway camera</label>
+    <button id="reset" type="button">Reset view</button>
+  </form>
+</div>
+
+<script>
+/*
+  Thick 3D lines expanded in the vertex shader:
+    - every point is submitted twice (direction -1 / +1) with its previous and next point,
+      and the vertex shader pushes the pair apart in screen space (line-utils duplicate + createIndices);
+    - miter joins are computed in the shader;
+  Changes: many polylines per draw call, pixel-unit thickness with optional perspective
+  attenuation, distance fog, a soft edge falloff for additive glow, near-plane clipping on the CPU.
+*/
+(function () {
+  'use strict';
+  var stage = document.getElementById('stage');
+  var canvas = document.getElementById('gl');
+  var gl = canvas.getContext('webgl', { antialias: true, alpha: false });
+  if (!gl) { document.getElementById('fallback').style.display = 'flex'; return; }
+
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ---------- shaders ---------- */
+  var LINE_VS = [
+    'attribute vec3 position; attribute vec3 previous; attribute vec3 next; attribute float direction;',
+    'uniform mat4 viewProj; uniform vec2 resolution; uniform float thickness; uniform float perspective;',
+    'uniform float refDepth; uniform int miterJoin; uniform vec2 fog;',
+    'varying float vEdge; varying float vFade;',
+    'void main() {',
+    '  vec4 pp = viewProj * vec4(previous, 1.0);',
+    '  vec4 cp = viewProj * vec4(position, 1.0);',
+    '  vec4 np = viewProj * vec4(next, 1.0);',
+    '  vec2 hres = resolution * 0.5;',
+    '  vec2 cs = cp.xy / cp.w * hres; vec2 ps = pp.xy / pp.w * hres; vec2 ns = np.xy / np.w * hres;',
+    '  float len = thickness * clamp(pow(refDepth / max(cp.w, 0.5), perspective), 0.4, 3.0);',
+    '  vec2 dir = vec2(1.0, 0.0);',
+    '  if (cs == ps) { dir = normalize(ns - cs); }',
+    '  else if (cs == ns) { dir = normalize(cs - ps); }',
+    '  else {',
+    '    vec2 dirA = normalize(cs - ps);',
+    '    if (miterJoin == 1) {',
+    '      vec2 dirB = normalize(ns - cs);',
+    '      vec2 sum = dirA + dirB;',
+    '      if (length(sum) > 0.001) {',
+    '        vec2 tangent = normalize(sum);',
+    '        vec2 perp = vec2(-dirA.y, dirA.x);',
+    '        vec2 mvec = vec2(-tangent.y, tangent.x);',
+    '        dir = tangent; len = len / max(dot(mvec, perp), 0.35);',
+    '      } else { dir = dirA; }',
+    '    } else { dir = dirA; }',
+    '  }',
+    '  vec2 nrm = vec2(-dir.y, dir.x) * (len * 0.5) * direction;',
+    '  gl_Position = vec4(cp.xy + nrm / hres * cp.w, cp.z, cp.w);',
+    '  vEdge = direction;',
+    '  vFade = 1.0 - smoothstep(fog.x, fog.y, cp.w);',
+    '}'
+  ].join('\n');
+  var LINE_FS = [
+    'precision mediump float;',
+    'uniform vec3 color; uniform float alpha; uniform float softness;',
+    'varying float vEdge; varying float vFade;',
+    'void main() {',
+    '  float a = pow(clamp(1.0 - abs(vEdge), 0.0, 1.0), softness);',
+    '  gl_FragColor = vec4(color * (alpha * a * vFade), 1.0);',
+    '}'
+  ].join('\n');
+  var BG_VS = 'attribute vec2 p; varying vec2 uv; void main() { uv = p; gl_Position = vec4(p, 0.0, 1.0); }';
+  var BG_FS = [
+    'precision mediump float;',
+    'uniform vec3 R; uniform vec3 U; uniform vec3 F; uniform float tanHalf; uniform float aspect;',
+    'varying vec2 uv;',
+    'void main() {',
+    '  vec3 d = normalize(F + R * (uv.x * tanHalf * aspect) + U * (uv.y * tanHalf));',
+    '  float h = d.y;',
+    '  vec3 horizon = vec3(0.04, 0.09, 0.40);',
+    '  vec3 sky = mix(horizon, vec3(0.012, 0.02, 0.10), smoothstep(0.0, 0.55, h));',
+    '  vec3 ground = mix(vec3(0.02, 0.04, 0.20), vec3(0.012, 0.02, 0.10), smoothstep(0.0, 0.9, -h));',
+    '  vec3 col = h > 0.0 ? sky : ground;',
+    '  col += vec3(0.20, 0.55, 0.75) * exp(-abs(h) * 16.0) * 0.38;',
+    '  gl_FragColor = vec4(col, 1.0);',
+    '}'
+  ].join('\n');
+
+  function compile(type, src) {
+    var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  function program(vs, fs, attribs) {
+    var p = gl.createProgram();
+    gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+    attribs.forEach(function (name, i) { gl.bindAttribLocation(p, i, name); });
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    var u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+    for (var i = 0; i < n; i++) { var info = gl.getActiveUniform(p, i); u[info.name] = gl.getUniformLocation(p, info.name); }
+    return { p: p, u: u };
+  }
+  var lineProg, bgProg;
+  try {
+    lineProg = program(LINE_VS, LINE_FS, ['position', 'previous', 'next', 'direction']);
+    bgProg = program(BG_VS, BG_FS, ['p']);
+  } catch (e) {
+    var fb = document.getElementById('fallback'); fb.textContent = 'Shader error: ' + e.message; fb.style.display = 'flex'; return;
+  }
+  var bgBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, bgBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+
+  /* ---------- camera ---------- */
+  var NEAR = 0.3, FAR = 400;
+  var cam = { e: [0, 0, 0], R: [1, 0, 0], U: [0, 1, 0], F: [0, 0, 1], fovy: 0.9, aspect: 1, vp: null };
+  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function norm3(a) { var l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function mul(a, b) {
+    var o = new Float32Array(16);
+    for (var c = 0; c < 4; c++) for (var r = 0; r < 4; r++) {
+      var s = 0; for (var k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s;
+    }
+    return o;
+  }
+  function updateCamera(yaw, pitch, dist, target, aspect) {
+    var cp = Math.cos(pitch);
+    var e = [target[0] + dist * Math.sin(yaw) * cp, target[1] + dist * Math.sin(pitch), target[2] - dist * Math.cos(yaw) * cp];
+    var F = norm3([target[0] - e[0], target[1] - e[1], target[2] - e[2]]);
+    var R = norm3(cross([0, 1, 0], F));
+    var U = cross(F, R);
+    var t = 1 / Math.tan(cam.fovy / 2);
+    var P = new Float32Array(16);
+    P[0] = t / aspect; P[5] = t; P[10] = (FAR + NEAR) / (NEAR - FAR); P[11] = -1; P[14] = 2 * FAR * NEAR / (NEAR - FAR);
+    var V = new Float32Array(16);
+    V[0] = R[0]; V[4] = R[1]; V[8] = R[2]; V[12] = -dot(R, e);
+    V[1] = U[0]; V[5] = U[1]; V[9] = U[2]; V[13] = -dot(U, e);
+    V[2] = -F[0]; V[6] = -F[1]; V[10] = -F[2]; V[14] = dot(F, e);
+    V[15] = 1;
+    cam.e = e; cam.R = R; cam.U = U; cam.F = F; cam.aspect = aspect; cam.vp = mul(P, V);
+  }
+
+  /* ---------- line batch (port of gl-line-3d + line-utils) ---------- */
+  function lerp3(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+  function depthOf(p) { return (p[0] - cam.e[0]) * cam.F[0] + (p[1] - cam.e[1]) * cam.F[1] + (p[2] - cam.e[2]) * cam.F[2]; }
+  // split a polyline into runs that sit in front of the near plane
+  function visibleRuns(pts, closed) {
+    var out = [], n = pts.length, D = new Array(n), allIn = true, i;
+    for (i = 0; i < n; i++) { D[i] = depthOf(pts[i]); if (D[i] < NEAR) allIn = false; }
+    if (closed && allIn) { out.push({ pts: pts, closed: true }); return out; }
+    var P = pts, Q = D;
+    if (closed) { P = pts.concat([pts[0]]); Q = D.concat([D[0]]); }
+    var cur = null;
+    for (i = 0; i < P.length - 1; i++) {
+      var a = P[i], b = P[i + 1], da = Q[i], db = Q[i + 1];
+      if (da >= NEAR && db >= NEAR) { if (!cur) cur = [a]; cur.push(b); }
+      else if (da >= NEAR) { if (!cur) cur = [a]; cur.push(lerp3(a, b, (NEAR - da) / (db - da))); out.push({ pts: cur, closed: false }); cur = null; }
+      else if (db >= NEAR) { cur = [lerp3(a, b, (NEAR - da) / (db - da)), b]; }
+      else { cur = null; }
+    }
+    if (cur) out.push({ pts: cur, closed: false });
+    return out;
+  }
+  function LineBatch() {
+    var pb = gl.createBuffer(), prb = gl.createBuffer(), nb = gl.createBuffer(), db = gl.createBuffer(), ib = gl.createBuffer();
+    var cap = 0, pos, prev, nxt, dir, idx, count = 0;
+    function ensure(nv) {
+      if (nv <= cap) return;
+      cap = Math.max(nv, cap * 2, 256);
+      pos = new Float32Array(cap * 3); prev = new Float32Array(cap * 3); nxt = new Float32Array(cap * 3);
+      dir = new Float32Array(cap); idx = new Uint16Array(cap * 3);
+    }
+    this.set = function (paths) {
+      var runs = [], i, j, nv = 0, ni = 0;
+      for (i = 0; i < paths.length; i++) {
+        var rs = visibleRuns(paths[i].pts, paths[i].closed);
+        for (j = 0; j < rs.length; j++) {
+          // drop zero-length repeats so the shader never normalises a zero vector
+          var src = rs[j].pts, clean = [src[0]];
+          for (var k = 1; k < src.length; k++) {
+            var l = clean[clean.length - 1];
+            if (Math.abs(src[k][0] - l[0]) + Math.abs(src[k][1] - l[1]) + Math.abs(src[k][2] - l[2]) > 1e-5) clean.push(src[k]);
+          }
+          if (rs[j].closed && clean.length > 2) { /* closed loop */ } else if (clean.length < 2) continue;
+          runs.push({ pts: clean, closed: rs[j].closed && clean.length > 2 });
+        }
+      }
+      for (i = 0; i < runs.length; i++) {
+        var n = runs[i].pts.length + (runs[i].closed ? 1 : 0);
+        nv += n * 2; ni += (n - 1) * 6;
+      }
+      if (nv > 65000) { count = 0; return; }
+      ensure(nv);
+      var v = 0, ic = 0;
+      for (i = 0; i < runs.length; i++) {
+        var P = runs[i].pts, m = P.length, cl = runs[i].closed, cnt = m + (cl ? 1 : 0);
+        for (j = 0; j < cnt; j++) {
+          var cur = P[j % m], pv, nx;
+          if (cl) { pv = P[(j - 1 + m) % m]; nx = P[(j + 1) % m]; }
+          else { pv = P[Math.max(j - 1, 0)]; nx = P[Math.min(j + 1, m - 1)]; }
+          for (var s = 0; s < 2; s++) {
+            var o = v * 3;
+            pos[o] = cur[0]; pos[o + 1] = cur[1]; pos[o + 2] = cur[2];
+            prev[o] = pv[0]; prev[o + 1] = pv[1]; prev[o + 2] = pv[2];
+            nxt[o] = nx[0]; nxt[o + 1] = nx[1]; nxt[o + 2] = nx[2];
+            dir[v] = s === 0 ? -1 : 1; v++;
+          }
+        }
+        var base = v - cnt * 2;
+        for (j = 0; j < cnt - 1; j++) {
+          var q = base + j * 2;
+          idx[ic++] = q; idx[ic++] = q + 1; idx[ic++] = q + 2;
+          idx[ic++] = q + 2; idx[ic++] = q + 1; idx[ic++] = q + 3;
+        }
+      }
+      count = ic;
+      gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, pos.subarray(0, v * 3), gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, prb); gl.bufferData(gl.ARRAY_BUFFER, prev.subarray(0, v * 3), gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, nb); gl.bufferData(gl.ARRAY_BUFFER, nxt.subarray(0, v * 3), gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, db); gl.bufferData(gl.ARRAY_BUFFER, dir.subarray(0, v), gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx.subarray(0, ic), gl.DYNAMIC_DRAW);
+    };
+    this.draw = function () {
+      if (!count) return;
+      gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, prb); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, nb); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, db); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+      gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
+    };
+  }
+
+  var dpr = 1;
+  function pass(batch, color, px, alpha, soft) {
+    var u = lineProg.u;
+    gl.uniform3f(u.color, color[0], color[1], color[2]);
+    gl.uniform1f(u.thickness, px * dpr);
+    gl.uniform1f(u.alpha, alpha);
+    gl.uniform1f(u.softness, soft);
+    batch.draw();
+  }
+  // a layer = a wide soft pass under a crisp core pass, added together
+  function layer(batch, color, px, alpha, glow) {
+    if (glow) pass(batch, color, px * 5.5, alpha * 0.17, 1.0);
+    pass(batch, color, px, alpha, 0.55);
+  }
+
+  /* ---------- scene ---------- */
+  var HW = 4, RANGE = 28, R = 6, OX = 0, OZ = 2.5;
+  var RINGS = [[-2.35, .75, .55, .6, .7], [-2.0, .95, .7, .8, .85], [-1.2, 1.02, .72, .75, .95], [-.5, 1, .7, .6, 1.15],
+               [.3, 1, .7, .55, 1.2], [1, 1, .68, .7, .95], [1.8, .95, .6, .8, .72], [2.4, .8, .45, .65, .55]];
+  function ringPts(r) {
+    var z = r[0], w = r[1], sh = r[2], rw = r[3], rh = r[4];
+    return [[-w * .86, .22, z], [-w, .42, z], [-w * .97, sh, z], [-rw, rh, z], [rw, rh, z], [w * .97, sh, z], [w, .42, z], [w * .86, .22, z]];
+  }
+  var carPaths = [], tailPaths = [];
+  (function () {
+    var rp = RINGS.map(ringPts), i;
+    rp.forEach(function (p) { carPaths.push({ pts: p, closed: true }); });
+    for (i = 0; i < 8; i++) carPaths.push({ pts: rp.map(function (p) { return p[i]; }), closed: false });
+    [[-1, -1.45], [1, -1.45], [-1, 1.45], [1, 1.45]].forEach(function (w) {
+      var xs = [w[0] * .86, w[0] * 1.1];
+      xs.forEach(function (x) {
+        var pts = [];
+        for (var k = 0; k < 16; k++) { var a = k / 16 * Math.PI * 2; pts.push([x, .38 + .38 * Math.sin(a), w[1] + .38 * Math.cos(a)]); }
+        carPaths.push({ pts: pts, closed: true });
+      });
+      for (var k = 0; k < 4; k++) {
+        var a = k / 4 * Math.PI * 2, y = .38 + .38 * Math.sin(a), z = w[1] + .38 * Math.cos(a);
+        carPaths.push({ pts: [[xs[0], y, z], [xs[1], y, z]], closed: false });
+      }
+    });
+    tailPaths.push({ pts: [[-.7, .62, -2.36], [-.34, .62, -2.36]], closed: false });
+    tailPaths.push({ pts: [[.34, .62, -2.36], [.7, .62, -2.36]], closed: false });
+  })();
+
+  var obs = [], deco = [];
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  // obstacles keep to either side of the car so they never drive through it
+  function spawnObs(o, far) { o.r = rnd(.5, .9); o.x = (Math.random() < .5 ? -1 : 1) * rnd(1.7 + o.r, 3.5); o.z = far ? rnd(8, 42) : rnd(30, 44); return o; }
+  function spawnDeco(o, far) { var s = Math.random() < .5 ? -1 : 1; o.x = s * rnd(6.5, 13); o.z = far ? rnd(-6, 70) : rnd(60, 74); o.r = rnd(.8, 1.7); return o; }
+  for (var i0 = 0; i0 < 6; i0++) obs.push(spawnObs({}, true));
+  for (var i1 = 0; i1 < 9; i1++) deco.push(spawnDeco({}, true));
+
+  function cylPaths(o, h, out) {
+    var bot = [], top = [], k;
+    for (k = 0; k < 20; k++) { var a = k / 20 * Math.PI * 2, x = o.x + o.r * Math.cos(a), z = o.z + o.r * Math.sin(a); bot.push([x, .03, z]); top.push([x, h, z]); }
+    out.push({ pts: bot, closed: true }); out.push({ pts: top, closed: true });
+    for (k = 0; k < 20; k += 5) out.push({ pts: [bot[k], top[k]], closed: false });
+  }
+  function star(p, e, out) {
+    out.push({ pts: [[p[0] - e, p[1], p[2]], [p[0] + e, p[1], p[2]]], closed: false });
+    out.push({ pts: [[p[0], p[1] - e, p[2]], [p[0], p[1] + e, p[2]]], closed: false });
+    out.push({ pts: [[p[0], p[1], p[2] - e], [p[0], p[1], p[2] + e]], closed: false });
+  }
+
+  var B = {}; ['grid', 'road', 'dash', 'car', 'tail', 'obs', 'deco', 'ring', 'ref', 'clear', 'hit', 'mObs', 'mWall', 'mTick'].forEach(function (k) { B[k] = new LineBatch(); });
+  var stats = { beams: 25, obs: 0, wall: 0 };
+
+  function buildDynamic(scroll, N, normS, warp) {
+    var i, k, paths;
+    // floor grid: lines along z are fixed, lines across z scroll toward the car
+    paths = [];
+    for (i = -32; i <= 32; i += 2) paths.push({ pts: [[i, 0, -10], [i, 0, 120]], closed: false });
+    var off = scroll % 2;
+    for (k = -10 - off; k <= 120; k += 2) paths.push({ pts: [[-32, 0, k], [32, 0, k]], closed: false });
+    B.grid.set(paths);
+    B.road.set([{ pts: [[-HW, 0, -10], [-HW, 0, 140]], closed: false }, { pts: [[HW, 0, -10], [HW, 0, 140]], closed: false }]);
+    paths = [];
+    var doff = scroll % 4;
+    for (k = 6 - doff; k < 130; k += 4) paths.push({ pts: [[0, 0, k], [0, 0, k + 2]], closed: false });
+    B.dash.set(paths);
+    B.car.set(carPaths); B.tail.set(tailPaths);
+    paths = []; obs.forEach(function (o) { cylPaths(o, 1.05, paths); }); B.obs.set(paths);
+    paths = []; deco.forEach(function (o) { cylPaths(o, o.r * 1.4, paths); }); B.deco.set(paths);
+
+    // the ring the beams pass through: diamond at normS = 0, circle at normS = 1
+    var ring = [], ref = [];
+    for (i = -48; i <= 48; i++) {
+      var t = i / 48, dx = t, dz = 1 - Math.abs(t), D = dx * dx + dz * dz, sc = R * Math.pow(D, -normS / 2);
+      ring.push([OX + dx * sc, .06, OZ + dz * sc]);
+      var g = t * Math.PI / 2; ref.push([OX + R * Math.sin(g), .06, OZ + R * Math.cos(g)]);
+    }
+    B.ring.set([{ pts: ring, closed: false }]);
+    B.ref.set(normS < 0.99 ? [{ pts: ref, closed: false }] : []);
+
+    // beams: direction (w, 1 - w) per quadrant; no trig unless "uniform angle" is on
+    var clear = [], hit = [], mObs = [], mWall = [], mTick = [], nObs = 0, nWall = 0;
+    for (i = -N; i <= N; i++) {
+      var u = i / N, a = Math.abs(u), sgn = u < 0 ? -1 : 1, w = a;
+      if (warp) { var f = a * Math.PI / 2; w = Math.sin(f) / (Math.sin(f) + Math.cos(f)); }
+      var dx2 = sgn * w, dz2 = 1 - w, aa = dx2 * dx2 + dz2 * dz2;
+      var lam = RANGE / Math.sqrt(aa), kind = 0;
+      if (Math.abs(dx2) > 1e-9 && HW / Math.abs(dx2) < lam) { lam = HW / Math.abs(dx2); kind = 1; }
+      for (k = 0; k < obs.length; k++) {
+        var o = obs[k], ox = OX - o.x, oz = OZ - o.z;
+        var b = 2 * (ox * dx2 + oz * dz2), c = ox * ox + oz * oz - o.r * o.r, disc = b * b - 4 * aa * c;
+        if (disc >= 0) { var tt = (-b - Math.sqrt(disc)) / (2 * aa); if (tt > 0 && tt < lam) { lam = tt; kind = 2; } }
+      }
+      var hx = OX + lam * dx2, hz = OZ + lam * dz2;
+      var seg = { pts: [[OX, .06, OZ], [hx, .06, hz]], closed: false };
+      if (kind === 2) { hit.push(seg); star([hx, .06, hz], .22, mObs); nObs++; }
+      else { clear.push(seg); if (kind === 1) { star([hx, .06, hz], .2, mWall); nWall++; } }
+      var Dn = aa, sc2 = R * Math.pow(Dn, -normS / 2);
+      star([OX + dx2 * sc2, .06, OZ + dz2 * sc2], .16, mTick);
+    }
+    B.clear.set(clear); B.hit.set(hit); B.mObs.set(mObs); B.mWall.set(mWall); B.mTick.set(mTick);
+    stats.beams = 2 * N + 1; stats.obs = nObs; stats.wall = nWall;
+  }
+
+  function drawScene(w, h) {
+    gl.disable(gl.BLEND);
+    gl.useProgram(bgProg.p);
+    var bu = bgProg.u;
+    gl.uniform3fv(bu.R, cam.R); gl.uniform3fv(bu.U, cam.U); gl.uniform3fv(bu.F, cam.F);
+    gl.uniform1f(bu.tanHalf, Math.tan(cam.fovy / 2)); gl.uniform1f(bu.aspect, cam.aspect);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bgBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.disableVertexAttribArray(1); gl.disableVertexAttribArray(2); gl.disableVertexAttribArray(3);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.useProgram(lineProg.p);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    var u = lineProg.u;
+    gl.uniformMatrix4fv(u.viewProj, false, cam.vp);
+    gl.uniform2f(u.resolution, w, h);
+    gl.uniform1f(u.perspective, 0.55);
+    gl.uniform1f(u.refDepth, cam.dist || 19);
+    gl.uniform1i(u.miterJoin, 1);
+    gl.uniform2f(u.fog, 35, 125);
+
+    var blue = [.17, .31, .9], cyan = [.35, .86, 1], green = [.24, 1, .53], red = [1, .2, .35], pale = [.79, 1, .88], orange = [1, .6, .36];
+    layer(B.grid, blue, 1.1, .6, false);
+    layer(B.deco, red, 1.5, .4, true);
+    layer(B.road, cyan, 2.6, 1, true);
+    layer(B.dash, cyan, 2.2, .8, true);
+    layer(B.obs, red, 1.8, .95, true);
+    layer(B.ref, green, 1.1, .45, false);
+    layer(B.ring, pale, 2.1, .95, true);
+    layer(B.clear, green, 1.5, .7, true);
+    layer(B.hit, orange, 2.1, .95, true);
+    layer(B.car, green, 1.7, 1, true);
+    layer(B.tail, red, 4.5, 1, true);
+    layer(B.mTick, pale, 2.4, .9, true);
+    layer(B.mWall, cyan, 3, 1, true);
+    layer(B.mObs, red, 3.2, 1, true);
+  }
+
+  /* ---------- controls and interaction ---------- */
+  var el = {
+    beams: document.getElementById('beams'), beamsOut: document.getElementById('beamsOut'),
+    norm: document.getElementById('norm'), normOut: document.getElementById('normOut'),
+    speed: document.getElementById('speed'), warp: document.getElementById('warp'),
+    sway: document.getElementById('sway'), reset: document.getElementById('reset'),
+    sBeams: document.getElementById('sBeams'), sObs: document.getElementById('sObs'), sWall: document.getElementById('sWall')
+  };
+  if (reduceMotion) { el.speed.value = 0; el.sway.checked = false; }
+  var DEF = { yaw: 0, pitch: 0.42, dist: 19 };
+  var view = { yaw: DEF.yaw, pitch: DEF.pitch, dist: DEF.dist };
+  var target = [0, 0.8, 5];
+  el.beams.addEventListener('input', function () { el.beamsOut.textContent = el.beams.value; });
+  el.norm.addEventListener('input', function () { el.normOut.textContent = (+el.norm.value).toFixed(2); });
+  el.reset.addEventListener('click', function () { view.yaw = DEF.yaw; view.pitch = DEF.pitch; view.dist = DEF.dist; });
+
+  function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
+  var pointers = {}, pinch = 0;
+  stage.addEventListener('pointerdown', function (e) {
+    if (e.target.closest('.bar')) return;
+    stage.setPointerCapture(e.pointerId); pointers[e.pointerId] = [e.clientX, e.clientY];
+    var ids = Object.keys(pointers); if (ids.length === 2) pinch = Math.hypot(pointers[ids[0]][0] - pointers[ids[1]][0], pointers[ids[0]][1] - pointers[ids[1]][1]);
+  });
+  stage.addEventListener('pointermove', function (e) {
+    var p = pointers[e.pointerId]; if (!p) return;
+    var ids = Object.keys(pointers);
+    if (ids.length === 1) {
+      view.yaw -= (e.clientX - p[0]) * 0.006; view.pitch = clamp(view.pitch + (e.clientY - p[1]) * 0.005, -0.1, 1.45);
+    } else if (ids.length === 2) {
+      pointers[e.pointerId] = [e.clientX, e.clientY];
+      var d = Math.hypot(pointers[ids[0]][0] - pointers[ids[1]][0], pointers[ids[0]][1] - pointers[ids[1]][1]);
+      if (pinch > 0) view.dist = clamp(view.dist * pinch / d, 6, 60); pinch = d;
+    }
+    pointers[e.pointerId] = [e.clientX, e.clientY];
+  });
+  function up(e) { delete pointers[e.pointerId]; pinch = 0; }
+  stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+  stage.addEventListener('wheel', function (e) { e.preventDefault(); view.dist = clamp(view.dist * Math.exp(e.deltaY * 0.001), 6, 60); }, { passive: false });
+  stage.addEventListener('keydown', function (e) {
+    var k = e.key, used = true;
+    if (k === 'ArrowLeft') view.yaw += 0.08; else if (k === 'ArrowRight') view.yaw -= 0.08;
+    else if (k === 'ArrowUp') view.pitch = clamp(view.pitch - 0.06, -0.1, 1.45); else if (k === 'ArrowDown') view.pitch = clamp(view.pitch + 0.06, -0.1, 1.45);
+    else if (k === '+' || k === '=') view.dist = clamp(view.dist * 0.9, 6, 60); else if (k === '-') view.dist = clamp(view.dist / 0.9, 6, 60);
+    else used = false;
+    if (used) e.preventDefault();
+  });
+
+  /* ---------- loop ---------- */
+  var cw = 0, ch = 0;
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var w = Math.max(1, Math.round(stage.clientWidth * dpr)), h = Math.max(1, Math.round(stage.clientHeight * dpr));
+    if (w !== cw || h !== ch) { cw = w; ch = h; canvas.width = w; canvas.height = h; }
+  }
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(stage); else window.addEventListener('resize', resize);
+  resize();
+
+  var scroll = 0, time = 0, last = performance.now(), statT = 0;
+  function frame(now) {
+    var dt = Math.min(0.05, (now - last) / 1000); last = now; time += dt;
+    resize();
+    var speed = (+el.speed.value) * 14;
+    scroll += speed * dt;
+    obs.forEach(function (o) { o.z -= speed * dt; if (o.z < -9) spawnObs(o, false); });
+    deco.forEach(function (o) { o.z -= speed * dt; if (o.z < -12) spawnDeco(o, false); });
+    var yaw = view.yaw + (el.sway.checked ? 0.45 * Math.sin(time * 0.35) : 0);
+    cam.dist = view.dist;
+    updateCamera(yaw, view.pitch, view.dist, target, cw / ch);
+    buildDynamic(scroll, Math.round(+el.beams.value), +el.norm.value, el.warp.checked);
+    gl.viewport(0, 0, cw, ch);
+    drawScene(cw, ch);
+    statT += dt;
+    if (statT > 0.2) {
+      statT = 0; el.sBeams.textContent = stats.beams; el.sObs.textContent = stats.obs; el.sWall.textContent = stats.wall;
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+
+</body></html>
