@@ -60,7 +60,7 @@ canvas { display: block; width: 100%; height: 100%; }
   <div class="top">
     <div class="plate">
       <h1>RADICAL LIDAR</h1>
-      <p>Beams swept along a diamond. Direction = (1 − w, w).</p>
+      <p>Beams swept along a diamond. Direction = (1 − w, w). All angles are RAU: no sin, cos or tan.</p>
     </div>
     <div class="chip" aria-live="off">
       <dl>
@@ -77,318 +77,52 @@ canvas { display: block; width: 100%; height: 100%; }
     <label for="speed">speed <input id="speed" type="range" min="0" max="1" step="0.01" value="0.15"></label>
     <label for="warp"><input id="warp" type="checkbox"> uniform angle</label>
     <label for="sway"><input id="sway" type="checkbox"> sway camera</label>
+    <label for="showAll"><input id="showAll" type="checkbox"> show all beams & crosses</label>
     <button id="reset" type="button">Reset view</button>
   </form>
 </div>
 
 <script>
-// ============================================================================
-// RADICAL ANGLE UNIT TRIGONOMETRIC FUNCTIONS
-// ============================================================================
-
-/**
- * Compute radical sine for RAU parameter
- * @param {number} t - RAU parameter (0-4 maps to 0-360°)
- * @returns {number} Sine value
- */
+/*
+  RAU-only trigonometry. Every angle in this page is a Radical Angle Unit phase (4 = one full turn,
+  1 = a quarter turn), and the only functions used are algebra and sqrt:
+    sin = t / sqrt(1 - 2t + 2t^2),  cos = (1 - t) / sqrt(1 - 2t + 2t^2),  tan = t / (1 - t)   (t = fraction of a quadrant)
+  No native sine, cosine, tangent, arctangent or pi is used anywhere in this page.
+  Same functions as geom.js (RAU-native, no radian conversion), with the phase wrapped to [0, 4) for negatives.
+*/
+function rauSplit(t) { t = ((t % 4) + 4) % 4; var q = Math.floor(t); return { q: q, l: t - q }; }
 function radicalSine(t) {
-  t = radToRau(t) % 4;
-  const q = Math.floor(t);
-  const lt = t - q;
-  const denomSq = 1 - 2 * lt + 2 * lt * lt;
-  const denom = Math.sqrt(denomSq);
-
-  switch (q) {
-    case 0: return lt / denom;
-    case 1: return (1 - lt) / denom;
-    case 2: return -lt / denom;
-    case 3: return -(1 - lt) / denom;
-    default: return 0;
-  }
+  var s = rauSplit(t), l = s.l, d = Math.sqrt(1 - 2 * l + 2 * l * l);
+  return s.q === 0 ? l / d : s.q === 1 ? (1 - l) / d : s.q === 2 ? -l / d : -(1 - l) / d;
 }
-
-/**
- * Compute radical cosine for RAU parameter
- * @param {number} t - RAU parameter (0-4 maps to 0-360°)
- * @returns {number} Cosine value
- */
 function radicalCosine(t) {
-  t = radToRau(t) % 4;
-  const q = Math.floor(t);
-  const lt = t - q;
-  const denomSq = 1 - 2 * lt + 2 * lt * lt;
-  const denom = Math.sqrt(denomSq);
-
-  switch (q) {
-    case 0: return (1 - lt) / denom;
-    case 1: return -lt / denom;
-    case 2: return -(1 - lt) / denom;
-    case 3: return lt / denom;
-    default: return 1;
-  }
+  var s = rauSplit(t), l = s.l, d = Math.sqrt(1 - 2 * l + 2 * l * l);
+  return s.q === 0 ? (1 - l) / d : s.q === 1 ? -l / d : s.q === 2 ? -(1 - l) / d : l / d;
 }
-
-/**
- * Compute radical tangent for RAU parameter
- * @param {number} t - RAU parameter (0-4 maps to 0-360°)
- * @returns {number} Tangent value
- */
 function radicalTan(t) {
-  t = ((radToRau(t) % 4) + 4) % 4;
-  const q = Math.floor(t);
-  const f = t - q;
-
-  // No early-return guard here. f/(1-f) correctly diverges to
-  // +/-Infinity as f -> 1 in Q0/Q2 (the true limit of tan at that
-  // boundary), and -1/base correctly collapses to 0 in Q1/Q3
-  const base = f / (1 - f);
-  return (q === 1 || q === 3) ? -1 / base : base;
+  var s = rauSplit(t), b = s.l / (1 - s.l);
+  return (s.q === 1 || s.q === 3) ? -1 / b : b;
 }
 
-/**
- * Compute inverse radical sine (arcsine)
- * @param {number} value - Sine value [-1, 1]
- * @returns {number} RAU parameter in [0, 1] or NaN if invalid
- */
-function radicalAsin(value) {
-  const t = value;
-  const denom = 2 * t * t - 1;
-  const inner = t * t - t ** 4;
-
-  if (inner < 0 || denom === 0) return NaN;
-
-  return (t ** 2 - Math.sqrt(inner)) / denom;
-}
-
-/**
- * Compute inverse radical cosine (arccosine)
- * @param {number} value - Cosine value [-1, 1]
- * @returns {number} RAU parameter in [0, 1] or NaN if invalid
- */
-function radicalAcos(value) {
-  const t = value;
-  const denom = 2 * t * t - 1;
-  const inner = t * t - t ** 4;
-
-  if (inner < 0 || denom === 0) return NaN;
-
-  return (t ** 2 - 1 + Math.sqrt(inner)) / denom;
-}
-
-/**
- * Compute inverse radical tangent (arctangent)
- * @param {number} value - Tangent value
- * @returns {number} RAU parameter in [0, 1]
- */
-function radicalAtan(value) {
-  return value / (1 + value);
-}
-
-// ============================================================================
-// INVERSE-WARP APPROXIMATION (from radicaltrig.c's rau_invpolyf)
-// ============================================================================
-function rauAtanfPrecise(x) {
-  const x2 = x * x;
-  return x * (0.9999997567
-    + x2 * (-0.3332778034
-    + x2 * (0.1989157444
-    + x2 * (-0.1351964889
-    + x2 * (0.0843541706
-    + x2 * (-0.0373408246
-    + x2 * (0.0079436085)))))));
-}
-
-/**
- * Approximate inverse of the forward pipeline
- * @param {number} w - Exact chord ratio in [0,1]
- * @returns {number} Approximate RAU angle fraction in [0,1], or NaN if
- *   w is out of range / non-finite
- */
-function rauInvpolyf(w) {
-  if (!isFinite(w) || w < 0 || w > 1) return NaN;
-  if (w === 0) return 0;
-  if (w === 1) return 1;
-  if (w >= 0.5) {
-    // w > 0.5: angle > 45 deg, reflect via reciprocal ratio
-    const ratio = (1 - w) / w;
-    const a = rauAtanfPrecise(ratio);
-    return (Math.PI / 2 - a) * (2 / Math.PI);
-  } else {
-    // w < 0.5: angle < 45 deg, direct evaluation
-    const ratio = w / (1 - w);
-    return rauAtanfPrecise(ratio) * (2 / Math.PI);
-  }
-}
-
-// ============================================================================
-// DISPLAY-ONLY WARP MODE
-// ============================================================================
-const JS_WARP_QUALITY = 1; // 1 = v2 (default, 0 = tier 0)
-
+// Polynomial "uniform angle" warp from geom.js (display only). Maps a RAU phase that advances evenly
+// in time to a RAU phase whose true angle advances evenly (max angle error about 5e-7 degrees).
 function makeWarp11(C1, C2, C3, C4, C5, C6, C7) {
   return function warp11(t) {
-    const v = t - 0.5;
-    const v2 = v * v;
-    let poly = C7;
-    poly = v2 * poly + C6;
-    poly = v2 * poly + C5;
-    poly = v2 * poly + C4;
-    poly = v2 * poly + C3;
-    poly = v2 * poly + C2;
-    poly = v2 * poly + C1;
+    var v = t - 0.5, v2 = v * v, poly = C7;
+    poly = v2 * poly + C6; poly = v2 * poly + C5; poly = v2 * poly + C4;
+    poly = v2 * poly + C3; poly = v2 * poly + C2; poly = v2 * poly + C1;
     return v * poly;
   };
 }
-
-const warp11_tier0 = makeWarp11(
-  0.78539828866558314,
-  0.64594625770051587,
-  0.63827326697947083,
-  0.62357916420830480,
-  0.75561600946878778,
-  0.079951715963356818,
-  1.8429558690126906,
-);
-
-const RAU_WARP = {
-  apply(t) {
-    return 0.5 + warp11_tier0(t);
-  }
-};
-
-/**
- * Apply the display-only warp to a full RAU phase (0-4), correcting the
- * fractional part within whatever quadrant it falls in. Leaves the
- * integer (quadrant) part untouched.
- * @param {number} phase - Raw RAU phase
- * @param {boolean} useWarp - If false, returns phase unchanged
- * @returns {number} Warp-corrected phase
- */
+var warp11_tier0 = makeWarp11(0.78539828866558314, 0.64594625770051587, 0.63827326697947083, 0.62357916420830480,
+  0.75561600946878778, 0.079951715963356818, 1.8429558690126906);
+var RAU_WARP = { apply: function (t) { return 0.5 + warp11_tier0(t); } };
 function applyDisplayWarp(phase, useWarp) {
   if (!useWarp) return phase;
-  const q = Math.floor(phase);
-  const lt = phase - q;
+  var q = Math.floor(phase), lt = phase - q;
   return q + RAU_WARP.apply(lt);
 }
 
-/**
- * Compute angle(in radians) between two vectors
- * @param {{x: number, y: number}} u - Reference vector
- * @param {{x: number, y: number}} v - Target vector
- * @returns {number} Radian (0 to 2π) from u to v
- */
-function atanVec(u, v) {
-  return rauToRad(RAUConverter.vectorToRAU(u, v));
-}
-
-/**
- * Apply uniform velocity mapping to RAU parameter
- * Converts linear time parameter to constant angular velocity
- * @param {number} t - Time parameter [0, 1]
- * @returns {number} Adjusted RAU parameter
- */
-function uniformRAU(t) {
-  const mapped = Math.tan(t * Math.PI / 2);
-  return mapped / (1 + mapped);
-}
-
-// ============================================================================
-// UNIT CONVERSIONS
-// ============================================================================
-
-const degToRad = deg => deg * Math.PI / 180;
-const radToDeg = rad => rad * 180 / Math.PI;
-
-/**
- * Convert Radians to RAU
- * Bypasses degree scaling for direct transcendental-to-radical mapping.
- */
-function radToRau(rad) {
-  // Normalize to [0, 2PI)
-  let nR = ((rad % (2 * Math.PI)) + (2 * Math.PI)) % (2 * Math.PI);
-  const q = Math.floor(nR / (Math.PI / 2));
-  const localRad = nR % (Math.PI / 2);
-
-  const tVal = Math.tan(localRad);
-  const a = tVal / (1 + tVal);
-
-  return (q + a) % 4;
-}
-
-/**
- * Convert degrees to RAU with full wrap-around support.
- * @param {number} deg - Angle in degrees (any range)
- * @returns {number} RAU parameter in [0, 4)
- */
-function degToRau(deg) {
-  // 1. Normalize to [0, 360) range immediately
-  // This handles -360, -45, 720, etc. perfectly.
-  let nD = ((deg % 360) + 360) % 360;
-
-  // 2. Identify Quadrant and local degree offset
-  const q = Math.floor(nD / 90);
-  const localDeg = nD % 90;
-
-  // 3. Compute local ratio 'a'
-  // By using localDeg (0-89.9), we never hit the tan(-1) death zone.
-  let a;
-  if (localDeg === 0) {
-    a = 0;
-  } else {
-    const rad = localDeg * (Math.PI / 180);
-    const tVal = Math.tan(rad);
-    a = tVal / (1 + tVal);
-  }
-
-  // 4. Return the wrapped RAU [0, 4)
-  // q + a gives 0.0, 1.0, 2.0, 3.0 at cardinal points
-  return (q + a) % 4;
-}
-
-/**
- * Convert RAU to radians
- * @param {number} p - RAU parameter
- * @returns {number} Angle in radians
- */
-function rauToRad(p) {
-  if (p >= 4) return Math.PI * 2;
-
-  const q = Math.floor(p); // indexable integer
-  const u = p - q; // fractional unit
-  const local = Math.atan2(u, 1 - u); // Local angle in [0, π/2]
-  // 0, 90(or π/2), 180(or π), or 270(or 3π/2) to be matched with integer index q
-  const offsets = [0, Math.PI / 2, Math.PI, 3 * Math.PI / 2];
-
-  // return offset q added to the fractional unit
-  return offsets[q] + local;
-}
-
-/**
- * Convert RAU to degrees
- * @param {number} rau - RAU parameter
- * @returns {number} Angle in degrees
- */
-const rauToDeg = rau => rauToRad(rau) * 180 / Math.PI;
-
-/**
- * Get sine and cosine components for RAU parameter
- * @param {number} phase - RAU parameter
- * @returns {{cos: number, sin: number, quadrant: number}}
- */
-function getRotationComponents(phase) {
-  if (!isFinite(phase) || phase < 0) phase = 0;
-
-  const q = Math.floor(phase) % 4;
-  const cosVal = radicalCosine(phase);
-  const sinVal = radicalSine(phase);
-
-  return {
-    cos: cosVal,
-    //radicalSine returns the correctly signed value for its quadrant
-    sin: sinVal,
-    quadrant: q
-  };
-}
 /*
   Thick 3D lines expanded in the vertex shader, ported from mattdesl/webgl-lines (MIT):
   gl-line-3d.js, vert.glsl, frag.glsl, line-utils.js. The original needs browserify and
@@ -498,7 +232,7 @@ function getRotationComponents(phase) {
 
   /* ---------- camera ---------- */
   var NEAR = 0.3, FAR = 400;
-  var cam = { e: [0, 0, 0], R: [1, 0, 0], U: [0, 1, 0], F: [0, 0, 1], fovy: 0.9, aspect: 1, vp: null };
+  var cam = { e: [0, 0, 0], R: [1, 0, 0], U: [0, 1, 0], F: [0, 0, 1], halfFov: 0.3257162035, aspect: 1, vp: null };
   function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
   function norm3(a) { var l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
   function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
@@ -515,7 +249,7 @@ function getRotationComponents(phase) {
     var F = norm3([target[0] - e[0], target[1] - e[1], target[2] - e[2]]);
     var R = norm3(cross([0, 1, 0], F));
     var U = cross(F, R);
-    var t = 1 / radicalTan(cam.fovy / 2);
+    var t = 1 / radicalTan(cam.halfFov);
     var P = new Float32Array(16);
     P[0] = t / aspect; P[5] = t; P[10] = (FAR + NEAR) / (NEAR - FAR); P[11] = -1; P[14] = 2 * FAR * NEAR / (NEAR - FAR);
     var V = new Float32Array(16);
@@ -640,8 +374,16 @@ function getRotationComponents(phase) {
     var z = r[0], w = r[1], sh = r[2], rw = r[3], rh = r[4];
     return [[-w * .86, .22, z], [-w, .42, z], [-w * .97, sh, z], [-rw, rh, z], [rw, rh, z], [w * .97, sh, z], [w, .42, z], [w * .86, .22, z]];
   }
+  // Point on a unit circle at step k of n. The phase is RAU, so even steps in RAU are uneven in true angle
+  // (about 2:1 between the slowest and fastest). With uniformAngle on, the polynomial warp evens them out.
+  var uniformAngle = false;
+  function circ(k, n) {
+    var p = applyDisplayWarp(4 * k / n, uniformAngle);
+    return [radicalSine(p), radicalCosine(p)];
+  }
   var carPaths = [], tailPaths = [];
-  (function () {
+  function buildCar() {
+    carPaths.length = 0; tailPaths.length = 0;
     var rp = RINGS.map(ringPts), i;
     rp.forEach(function (p) { carPaths.push({ pts: p, closed: true }); });
     for (i = 0; i < 8; i++) carPaths.push({ pts: rp.map(function (p) { return p[i]; }), closed: false });
@@ -649,17 +391,18 @@ function getRotationComponents(phase) {
       var xs = [w[0] * .86, w[0] * 1.1];
       xs.forEach(function (x) {
         var pts = [];
-        for (var k = 0; k < 16; k++) { var a = k / 16 * Math.PI * 2; pts.push([x, .38 + .38 * radicalSine(a), w[1] + .38 * radicalCosine(a)]); }
+        for (var k = 0; k < 16; k++) { var c = circ(k, 16); pts.push([x, .38 + .38 * c[0], w[1] + .38 * c[1]]); }
         carPaths.push({ pts: pts, closed: true });
       });
       for (var k = 0; k < 4; k++) {
-        var a = k / 4 * Math.PI * 2, y = .38 + .38 * radicalSine(a), z = w[1] + .38 * radicalCosine(a);
+        var c4 = circ(k, 4), y = .38 + .38 * c4[0], z = w[1] + .38 * c4[1];
         carPaths.push({ pts: [[xs[0], y, z], [xs[1], y, z]], closed: false });
       }
     });
     tailPaths.push({ pts: [[-.7, .62, -2.36], [-.34, .62, -2.36]], closed: false });
     tailPaths.push({ pts: [[.34, .62, -2.36], [.7, .62, -2.36]], closed: false });
-  })();
+  }
+  buildCar();
 
   var obs = [], deco = [];
   function rnd(a, b) { return a + Math.random() * (b - a); }
@@ -671,7 +414,7 @@ function getRotationComponents(phase) {
 
   function cylPaths(o, h, out) {
     var bot = [], top = [], k;
-    for (k = 0; k < 20; k++) { var a = k / 20 * Math.PI * 2, x = o.x + o.r * radicalCosine(a), z = o.z + o.r * radicalSine(a); bot.push([x, .03, z]); top.push([x, h, z]); }
+    for (k = 0; k < 20; k++) { var c = circ(k, 20), x = o.x + o.r * c[1], z = o.z + o.r * c[0]; bot.push([x, .03, z]); top.push([x, h, z]); }
     out.push({ pts: bot, closed: true }); out.push({ pts: top, closed: true });
     for (k = 0; k < 20; k += 5) out.push({ pts: [bot[k], top[k]], closed: false });
   }
@@ -706,16 +449,14 @@ function getRotationComponents(phase) {
     for (i = -48; i <= 48; i++) {
       var t = i / 48, dx = t, dz = 1 - Math.abs(t), D = dx * dx + dz * dz, sc = R * Math.pow(D, -normS / 2);
       ring.push([OX + dx * sc, .06, OZ + dz * sc]);
-      var g = t * Math.PI / 2; ref.push([OX + R * radicalSine(g), .06, OZ + R * radicalCosine(g)]);
+      ref.push([OX + R * radicalSine(t), .06, OZ + R * radicalCosine(t)]);
     }
-    B.ring.set([{ pts: ring, closed: false }]);
-    B.ref.set(normS < 0.99 ? [{ pts: ref, closed: false }] : []);
 
     // beams: direction (w, 1 - w) per quadrant; no trig unless "uniform angle" is on
     var clear = [], hit = [], mObs = [], mWall = [], mTick = [], nObs = 0, nWall = 0;
     for (i = -N; i <= N; i++) {
       var u = i / N, a = Math.abs(u), sgn = u < 0 ? -1 : 1, w = a;
-      if (warp) { var f = a * Math.PI / 2; w = radicalSine(f) / (radicalSine(f) + radicalCosine(f)); }
+      if (warp) w = Math.min(1, Math.max(0, RAU_WARP.apply(a)));
       var dx2 = sgn * w, dz2 = 1 - w, aa = dx2 * dx2 + dz2 * dz2;
       var lam = RANGE / Math.sqrt(aa), kind = 0;
       if (Math.abs(dx2) > 1e-9 && HW / Math.abs(dx2) < lam) { lam = HW / Math.abs(dx2); kind = 1; }
@@ -735,12 +476,12 @@ function getRotationComponents(phase) {
     stats.beams = 2 * N + 1; stats.obs = nObs; stats.wall = nWall;
   }
 
-  function drawScene(w, h) {
+  function drawScene(w, h, showAllBeams) {
     gl.disable(gl.BLEND);
     gl.useProgram(bgProg.p);
     var bu = bgProg.u;
     gl.uniform3fv(bu.R, cam.R); gl.uniform3fv(bu.U, cam.U); gl.uniform3fv(bu.F, cam.F);
-    gl.uniform1f(bu.tanHalf, Math.tan(cam.fovy / 2)); gl.uniform1f(bu.aspect, cam.aspect);
+    gl.uniform1f(bu.tanHalf, radicalTan(cam.halfFov)); gl.uniform1f(bu.aspect, cam.aspect);
     gl.bindBuffer(gl.ARRAY_BUFFER, bgBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.disableVertexAttribArray(1); gl.disableVertexAttribArray(2); gl.disableVertexAttribArray(3);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -759,16 +500,17 @@ function getRotationComponents(phase) {
     layer(B.grid, blue, 1.1, .6, false);
     layer(B.deco, red, 1.5, .4, true);
     layer(B.road, cyan, 2.6, 1, true);
-    layer(B.dash, cyan, 2.2, .8, true);
     layer(B.obs, red, 1.8, .95, true);
     layer(B.ref, green, 1.1, .45, false);
-    layer(B.ring, pale, 2.1, .95, true);
-    layer(B.clear, green, 1.5, .7, true);
+    if (showAllBeams == true){
+        layer(B.clear, green, 1.5, .7, true);
+        layer(B.mWall, cyan, 3, 1, true);
+        layer(B.ring, pale, 2.1, .95, true);
+        layer(B.mTick, pale, 2.4, .9, true);
+    }
     layer(B.hit, orange, 2.1, .95, true);
     layer(B.car, green, 1.7, 1, true);
     layer(B.tail, red, 4.5, 1, true);
-    layer(B.mTick, pale, 2.4, .9, true);
-    layer(B.mWall, cyan, 3, 1, true);
     layer(B.mObs, red, 3.2, 1, true);
   }
 
@@ -778,12 +520,16 @@ function getRotationComponents(phase) {
     norm: document.getElementById('norm'), normOut: document.getElementById('normOut'),
     speed: document.getElementById('speed'), warp: document.getElementById('warp'),
     sway: document.getElementById('sway'), reset: document.getElementById('reset'),
-    sBeams: document.getElementById('sBeams'), sObs: document.getElementById('sObs'), sWall: document.getElementById('sWall')
+    sBeams: document.getElementById('sBeams'), sObs: document.getElementById('sObs'), sWall: document.getElementById('sWall'),
+    showAll : document.getElementById('showAll')
   };
   if (reduceMotion) { el.speed.value = 0; el.sway.checked = false; }
-  var DEF = { yaw: 0, pitch: 0.42, dist: 19 };
+  // yaw and pitch are RAU phases (1 = a quarter turn). 0.3087 is the RAU phase of a 0.42 rad (24 degree) pitch.
+  var DEF = { yaw: 0, pitch: 0.3087107850, dist: 19 };
+  var PITCH_MIN = -0.1115244402, PITCH_MAX = 0.8917525482;
   var view = { yaw: DEF.yaw, pitch: DEF.pitch, dist: DEF.dist };
   var target = [0, 0.8, 5];
+
   el.beams.addEventListener('input', function () { el.beamsOut.textContent = el.beams.value; });
   el.norm.addEventListener('input', function () { el.normOut.textContent = (+el.norm.value).toFixed(2); });
   el.reset.addEventListener('click', function () { view.yaw = DEF.yaw; view.pitch = DEF.pitch; view.dist = DEF.dist; });
@@ -799,7 +545,7 @@ function getRotationComponents(phase) {
     var p = pointers[e.pointerId]; if (!p) return;
     var ids = Object.keys(pointers);
     if (ids.length === 1) {
-      view.yaw -= (e.clientX - p[0]) * 0.006; view.pitch = clamp(view.pitch + (e.clientY - p[1]) * 0.005, -0.1, 1.45);
+      view.yaw -= (e.clientX - p[0]) * 0.005; view.pitch = clamp(view.pitch + (e.clientY - p[1]) * 0.004, PITCH_MIN, PITCH_MAX);
     } else if (ids.length === 2) {
       pointers[e.pointerId] = [e.clientX, e.clientY];
       var d = Math.hypot(pointers[ids[0]][0] - pointers[ids[1]][0], pointers[ids[0]][1] - pointers[ids[1]][1]);
@@ -812,8 +558,8 @@ function getRotationComponents(phase) {
   stage.addEventListener('wheel', function (e) { e.preventDefault(); view.dist = clamp(view.dist * Math.exp(e.deltaY * 0.001), 6, 60); }, { passive: false });
   stage.addEventListener('keydown', function (e) {
     var k = e.key, used = true;
-    if (k === 'ArrowLeft') view.yaw += 0.08; else if (k === 'ArrowRight') view.yaw -= 0.08;
-    else if (k === 'ArrowUp') view.pitch = clamp(view.pitch - 0.06, -0.1, 1.45); else if (k === 'ArrowDown') view.pitch = clamp(view.pitch + 0.06, -0.1, 1.45);
+    if (k === 'ArrowLeft') view.yaw += 0.06; else if (k === 'ArrowRight') view.yaw -= 0.06;
+    else if (k === 'ArrowUp') view.pitch = clamp(view.pitch - 0.05, PITCH_MIN, PITCH_MAX); else if (k === 'ArrowDown') view.pitch = clamp(view.pitch + 0.05, PITCH_MIN, PITCH_MAX);
     else if (k === '+' || k === '=') view.dist = clamp(view.dist * 0.9, 6, 60); else if (k === '-') view.dist = clamp(view.dist / 0.9, 6, 60);
     else used = false;
     if (used) e.preventDefault();
@@ -837,12 +583,14 @@ function getRotationComponents(phase) {
     scroll += speed * dt;
     obs.forEach(function (o) { o.z -= speed * dt; if (o.z < -9) spawnObs(o, false); });
     deco.forEach(function (o) { o.z -= speed * dt; if (o.z < -12) spawnDeco(o, false); });
-    var yaw = view.yaw + (el.sway.checked ? 0.45 * radicalSine(time * 0.35) : 0);
+    var yaw = view.yaw + (el.sway.checked ? 0.3 * radicalSine(time * 0.22) : 0);
     cam.dist = view.dist;
     updateCamera(yaw, view.pitch, view.dist, target, cw / ch);
+    if (el.warp.checked !== uniformAngle) { uniformAngle = el.warp.checked; buildCar(); }
     buildDynamic(scroll, Math.round(+el.beams.value), +el.norm.value, el.warp.checked);
     gl.viewport(0, 0, cw, ch);
-    drawScene(cw, ch);
+
+    drawScene(cw, ch, el.showAll.checked);
     statT += dt;
     if (statT > 0.2) {
       statT = 0; el.sBeams.textContent = stats.beams; el.sObs.textContent = stats.obs; el.sWall.textContent = stats.wall;
