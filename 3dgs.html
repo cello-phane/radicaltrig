@@ -1,0 +1,383 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>3D scanning cheatsheet visual</title>
+<meta name="claude:search" content="A one-page visual companion to a 3D scanning cheatsheet. Eight charts cover lidar scan geometry, splat shape and blending, the dangent direction code, splat rotation storage, noise filtering for single-photon lidar, and edge sorting cost. Each chart is labeled with where its numbers come from. Looks like a technical poster or reference sheet.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a header, a five-stage pipeline strip, then a two-column grid of chart cards.
+   Every card is one finding stated as its title, one drawing, one provenance chip. */
+:root {
+  --bg: #f1f4f8;
+  --surface: #ffffff;
+  --ink: #131f2d;
+  --ink2: #4b5b6c;
+  --rule: #d3dbe4;
+  --grid: #e5eaf0;
+  --beam: #2457d6;      /* library formulas and the lead series */
+  --amber: #c27400;     /* comparisons and caps */
+  --teal: #0e8777;      /* third series */
+  --muted: #8896a6;
+  --chip: #e7edf4;
+  --font-display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1620; --surface: #16212d; --ink: #e8eef5; --ink2: #a4b2c2; --rule: #2a3848; --grid: #223040;
+    --beam: #7399ff; --amber: #f0a63a; --teal: #3cc3ae; --muted: #7b8b9c; --chip: #1f2d3b; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1620; --surface: #16212d; --ink: #e8eef5; --ink2: #a4b2c2; --rule: #2a3848; --grid: #223040;
+  --beam: #7399ff; --amber: #f0a63a; --teal: #3cc3ae; --muted: #7b8b9c; --chip: #1f2d3b; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.5; margin: 0; }
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 32px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(26px, 4.2vw, 40px); line-height: 1.1; letter-spacing: -0.01em; margin: 0 0 10px; text-wrap: balance; }
+header p { margin: 0; max-width: 68ch; color: var(--ink2); }
+.keyrow { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 16px; font-size: 13px; color: var(--ink2); }
+.keyrow span { display: inline-flex; align-items: center; gap: 6px; }
+h2.eyebrow { font-family: var(--font-display); font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink2); margin: 36px 0 12px; }
+
+/* pipeline strip */
+.pipe { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; margin: 0; padding: 0; list-style: none; }
+.stage { position: relative; background: var(--surface); border: 1px solid var(--rule); padding: 14px 14px 12px; min-width: 0; }
+.stage + .stage { border-left: none; }
+.stage:not(:last-child)::after { content: ''; position: absolute; right: -9px; top: 50%; width: 16px; height: 16px; margin-top: -8px; background: var(--surface); border-top: 1px solid var(--rule); border-right: 1px solid var(--rule); transform: rotate(45deg); z-index: 2; }
+.stage h3 { font-family: var(--font-display); font-size: 16px; margin: 0 0 4px; font-weight: 600; }
+.stage p { margin: 0; font-size: 13px; color: var(--ink2); }
+.stage .tag { display: block; margin-top: 10px; font-family: var(--font-mono); font-size: 11.5px; color: var(--beam); border-top: 1px dashed var(--rule); padding-top: 8px; }
+.stage.key { box-shadow: inset 0 3px 0 var(--beam); }
+@media (max-width: 860px) {
+  .pipe { grid-template-columns: 1fr; }
+  .stage + .stage { border-left: 1px solid var(--rule); border-top: none; }
+  .stage:not(:last-child)::after { right: auto; left: 28px; top: auto; bottom: -9px; margin-top: 0; transform: rotate(135deg); }
+}
+
+/* cards */
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 16px 16px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.card .meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.card .area { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink2); font-weight: 600; }
+.chip { font-family: var(--font-mono); font-size: 11.5px; background: var(--chip); color: var(--ink2); padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.card h3 { font-family: var(--font-display); font-size: 18px; line-height: 1.25; margin: 0; font-weight: 600; text-wrap: balance; }
+.card svg { width: 100%; height: auto; display: block; }
+.card .note { margin: 0; font-size: 13px; color: var(--ink2); }
+.card .note code, .formula { font-family: var(--font-mono); font-size: 12.5px; color: var(--ink); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--ink2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend svg { width: 22px; height: 10px; flex: none; }
+
+/* svg text */
+svg text { font-family: var(--font-body); font-size: 13.5px; fill: var(--ink2); }
+svg .ink { fill: var(--ink); }
+svg .b { font-weight: 600; }
+svg .c-beam { fill: var(--beam); } svg .c-amber { fill: var(--amber); } svg .c-teal { fill: var(--teal); }
+svg .mono { font-family: var(--font-mono); font-size: 12.5px; }
+svg .axis { stroke: var(--muted); stroke-width: 1.25; fill: none; }
+svg .gl { stroke: var(--grid); stroke-width: 1; fill: none; }
+
+footer { margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--ink2); display: grid; gap: 8px; }
+footer p { margin: 0; max-width: 90ch; }
+footer a { color: var(--beam); }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>3D scanning cheatsheet: sensors to Gaussian splats</h1>
+    <p>Eight drawings that sit beside the written cheatsheet. Each one is drawn from the formula shown or from a number in the cheatsheet, and each carries a tag saying where that number came from.</p>
+    <div class="keyrow" aria-label="Meaning of the tags">
+      <span><span class="chip">computed</span> drawn from a formula, nothing measured</span>
+      <span><span class="chip">readout</span> taken from the Slope Accumulator page</span>
+      <span><span class="chip">my test</span> measured here, one scene or one simulated object</span>
+    </div>
+  </header>
+
+  <h2 class="eyebrow">Pipeline at a glance</h2>
+  <ol class="pipe">
+    <li class="stage"><h3>Capture</h3><p>Lidar measures range; cameras infer depth.</p></li>
+    <li class="stage key"><h3>Scan geometry</h3><p>Diamond sweep, angle warp, mirror drive.</p><span class="tag">warp, dangent, Hippias curve</span></li>
+    <li class="stage"><h3>Range image</h3><p>One range per beam index, smoothed into a 2D depth grid.</p></li>
+    <li class="stage key"><h3>Gaussians</h3><p>Surfels sized by range × beam gap, stretched by 1/cos θ.</p><span class="tag">align to normal, no arctangent</span></li>
+    <li class="stage key"><h3>Compression</h3><p>Quantized range, pruned splats, Morton order.</p><span class="tag">rotation codec: tested on one scene</span></li>
+  </ol>
+
+  <h2 class="eyebrow">Charts</h2>
+  <div class="grid">
+    <article class="card">
+      <div class="meta"><span class="area">Scan geometry</span><span class="chip">computed</span></div>
+      <h3>The Quadratrix turns an even step along the diamond edge into a rotating ray</h3>
+      <svg id="c-quad" viewBox="0 0 480 330" role="img" aria-label="The Quadratrix of Hippias, z equals x cot of pi x over two, with the diamond edge, a sliding line and a rotating ray"></svg>
+      <div class="legend" id="l-quad"></div>
+      <p class="note">The curve ends at <code>2/π = 0.637</code> on the z axis. At <code>s = 0.4</code> the sliding line meets the diamond edge at (0.4, 0.6) and the curve at (0.4, 0.551).</p>
+    </article>
+
+    <article class="card">
+      <div class="meta"><span class="area">Scan geometry</span><span class="chip">readout</span></div>
+      <h3>A sine drive keeps beam spacing even at any bandwidth; a triangle drive reaches 1.85 to 1</h3>
+      <svg id="c-spacing" viewBox="0 0 480 300" role="img" aria-label="Beam spacing max to min against mirror bandwidth k for triangle, half sine and sine drives"></svg>
+      <div class="legend" id="l-spacing"></div>
+      <p class="note">24 beams per side, no pulse retiming. Retiming brings every drive to between 1.00 and 1.02.</p>
+    </article>
+
+    <article class="card">
+      <div class="meta"><span class="area">Splat geometry</span><span class="chip">computed</span></div>
+      <h3>A grazing hit stretches the surfel until the cap of 6 takes over at 80.4°</h3>
+      <svg id="c-stretch" viewBox="0 0 480 300" role="img" aria-label="Surfel stretch factor one over cosine theta against grazing angle, capped at 6"></svg>
+      <div class="legend" id="l-stretch"></div>
+      <p class="note"><span class="formula">σ₁ = range × Δθ / 2,  σ₂ = σ₁ × min(6, 1/cos θ)</span></p>
+    </article>
+
+    <article class="card">
+      <div class="meta"><span class="area">Splat geometry</span><span class="chip">computed</span></div>
+      <h3>Overlapping splats add up to one smooth coverage that never exceeds 1</h3>
+      <svg id="c-cover" viewBox="0 0 480 280" role="img" aria-label="Three Gaussian splats and their combined coverage 1 minus the product of 1 minus alpha times g"></svg>
+      <div class="legend" id="l-cover"></div>
+      <p class="note"><span class="formula">coverage = 1 − ∏(1 − αᵢ gᵢ)</span>. The three alphas and widths here are illustrative.</p>
+    </article>
+
+    <article class="card">
+      <div class="meta"><span class="area">Dangent</span><span class="chip">computed</span></div>
+      <h3>The dangent resolves the axes finely: 0.90° per step there, 1.79° at 45°</h3>
+      <svg id="c-dang" viewBox="0 0 480 300" role="img" aria-label="Dangent d against bearing phi for the first quadrant, compared with uniform angle"></svg>
+      <div class="legend" id="l-dang"></div>
+      <p class="note"><span class="formula">d = dy / (|dx| + |dy|)</span> = tan φ / (1 + tan φ). Steps are for 1/64 of d, which is 8 bits over the full circle (64 codes per quadrant). The vector (1 − d, d) has length 0.707 to 1, so normalize before using distances.</p>
+    </article>
+
+    <article class="card">
+      <div class="meta"><span class="area">Compression</span><span class="chip">my test · one scene</span></div>
+      <h3>Normal plus tangent angle reaches the 8‑bit quaternion's own error at 23 bits</h3>
+      <svg id="c-rot" viewBox="0 0 480 310" role="img" aria-label="99th percentile projected covariance error against bits per splat rotation for four codecs"></svg>
+      <div class="legend" id="l-rot"></div>
+      <p class="note">270,491 splats from a running-shoe scan, random orthographic views, closed loop. A dangent matches a uniform angle (p99 ratio 1.004 at 23 bits, 7/7/9 split). The tangent alone is 1.20 times worse, but it carries only about 4 percent of the rotation error at that split. When the tangent carries most of the error (8/8/7 on synthetic rotations) the penalty returns at 1.15 to 1.22 times. The 8-bit input line is simulated, because the original rotations were not available.</p>
+    </article>
+
+    <article class="card">
+      <div class="meta"><span class="area">Lidar noise</span><span class="chip">my test · simulated object</span></div>
+      <h3>Neighbor density beats single-pixel confidence once most points are wrong</h3>
+      <svg id="c-npd" viewBox="0 0 480 300" role="img" aria-label="AUC for separating wrong-depth points against signal-to-background ratio for confidence, neighbor probability density and a rank blend"></svg>
+      <div class="legend" id="l-npd"></div>
+      <p class="note"><span class="formula">Pr = h[m] / Σh</span>, <span class="formula">NPD(pᵢ) = Σ Pr(pⱼ) / L</span> with L = 64. Radius from point spacing, voxel-hash neighbor search. The signal-to-background scale is my own simulation, not the paper's.</p>
+    </article>
+
+    <article class="card">
+      <div class="meta"><span class="area">Dangent</span><span class="chip">my test · world countries</span></div>
+      <h3>Delta coding stores edges smaller. Dangent keys sort up to 50 times faster, or 3 to 4 times faster in exact order</h3>
+      <svg id="c-edge" viewBox="0 0 480 354" role="img" aria-label="Bytes per edge for three encodings and sort time per edge for five methods"></svg>
+      <p class="note">540,601 boundary edges, one pinned core, best of 5. The 16-bit heading encoding is lossy (worst error 2.83 units); the delta code is lossless. The 12.9 ns radix row sorts keys only. The exact row adds a cross-product pass over equal keys and matches the exact sort on five datasets. It came from a later run, where the exact cross-product sort took 144 ns, so against that the exact radix path is about 3 times faster.</p>
+    </article>
+  </div>
+
+  <footer>
+    <p><strong>Limits.</strong> The two "my test" charts use one scene (a shoe scan) or one simulated object, a photon model not calibrated to a sensor, and no rendered images. The sort timings come from one cloud core.</p>
+    <p><strong>Sources.</strong> Noise filtering after <a href="https://arxiv.org/abs/2508.00169">Goyal et al., Robust 3D Object Detection using Probabilistic Point Clouds from Single-Photon LiDARs</a>. Everything else is from the cheatsheet document this page accompanies.</p>
+  </footer>
+</div>
+
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const f1 = n => n.toFixed(1);
+  const path = pts => pts.map((p, i) => (i ? 'L' : 'M') + f1(p[0]) + ' ' + f1(p[1])).join('');
+  const sw = (cls, dash, w) => `<svg viewBox="0 0 22 10" aria-hidden="true"><line x1="1" x2="21" y1="5" y2="5" stroke="var(--${cls})" stroke-width="${w || 2.5}" ${dash ? 'stroke-dasharray="' + dash + '"' : ''} stroke-linecap="round"/></svg>`;
+  const legend = (id, items) => { $(id).innerHTML = items.map(i => `<span>${sw(i[0], i[2], i[3])}${i[1]}</span>`).join(''); };
+  const T = (x, y, s, cls, a) => `<text x="${f1(x)}" y="${f1(y)}" class="${cls || ''}" text-anchor="${a || 'start'}">${s}</text>`;
+
+  /* 1. Quadratrix */
+  (function () {
+    const ox = 70, oy = 300, S = 270, X = x => ox + S * x, Z = z => oy - S * z;
+    const s = 0.4, zq = s / Math.tan(Math.PI * s / 2), tip = 2 / Math.PI;
+    const curve = [[X(0), Z(tip)]];
+    for (let i = 1; i <= 100; i++) { const x = i / 100; curve.push([X(x), Z(x / Math.tan(Math.PI * x / 2))]); }
+    let h = '';
+    [0, 0.5, 1].forEach(v => {
+      h += `<line class="gl" x1="${X(v)}" x2="${X(v)}" y1="${Z(0)}" y2="${Z(1)}"/><line class="gl" x1="${X(0)}" x2="${X(1)}" y1="${Z(v)}" y2="${Z(v)}"/>`;
+      h += T(X(v), oy + 20, v, '', 'middle') + T(ox - 10, Z(v) + 4, v, '', 'end');
+    });
+    h += `<line class="axis" x1="${X(0)}" x2="${X(1)}" y1="${Z(0)}" y2="${Z(0)}"/><line class="axis" x1="${X(0)}" x2="${X(0)}" y1="${Z(0)}" y2="${Z(1)}"/>`;
+    h += `<line x1="${X(0)}" y1="${Z(1)}" x2="${X(1)}" y2="${Z(0)}" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+    h += `<line x1="${X(s)}" y1="${Z(0)}" x2="${X(s)}" y2="${Z(1 - s)}" stroke="var(--teal)" stroke-width="1.75" stroke-dasharray="2 3"/>`;
+    h += `<line x1="${X(0)}" y1="${Z(0)}" x2="${X(s)}" y2="${Z(zq)}" stroke="var(--amber)" stroke-width="2.25"/>`;
+    h += `<path d="${path(curve)}" fill="none" stroke="var(--beam)" stroke-width="3"/>`;
+    h += `<circle cx="${X(s)}" cy="${Z(1 - s)}" r="5" fill="var(--surface)" stroke="var(--teal)" stroke-width="2"/><circle cx="${X(s)}" cy="${Z(zq)}" r="5" fill="var(--beam)"/><circle cx="${X(0)}" cy="${Z(tip)}" r="5" fill="var(--beam)"/>`;
+    h += T(X(0) + 12, Z(tip) - 8, '2/π = ' + tip.toFixed(3), 'ink mono');
+    h += T(X(s) + 8, Z(0) - 10, 's = 0.4', 'mono');
+    h += T(X(1) + 24, Z(0) + 4, 'x', 'ink', 'middle');
+    h += T(ox - 10, Z(1) - 10, 'z', 'ink', 'end');
+    $('c-quad').innerHTML = h;
+    legend('l-quad', [['muted', 'diamond edge x + z = 1', '5 4', 2], ['teal', 'sliding line x = s', '2 3', 2.5], ['amber', 'ray at bearing πs/2', '', 3], ['beam', 'quadratrix z = x cot(πx/2)', '', 3]]);
+  })();
+
+  /* 2. Spacing vs bandwidth (readout values from the cheatsheet chart) */
+  (function () {
+    const ks = [3, 14, 60];
+    const series = [
+      { n: 'Triangle', c: 'amber', v: [1.13, 1.44, 1.85] },
+      { n: 'Half sine', c: 'teal', v: [1.06, 1.18, 1.31] },
+      { n: 'Sine', c: 'beam', v: [1.00, 1.00, 1.00] }
+    ];
+    const L = 64, R = 350, T0 = 30, B = 250, vmin = 0.95, vmax = 2.0;
+    const X = i => L + 20 + i * (R - L - 40) / 2, Y = v => B - (v - vmin) / (vmax - vmin) * (B - T0);
+    let h = '';
+    [1.0, 1.5, 2.0].forEach(v => { h += `<line class="gl" x1="${L}" x2="${R}" y1="${Y(v)}" y2="${Y(v)}"/>` + T(L - 8, Y(v) + 4, v.toFixed(1), '', 'end'); });
+    h += `<line class="axis" x1="${L}" x2="${R}" y1="${B}" y2="${B}"/>`;
+    h += `<rect x="${L}" y="${Y(1.02)}" width="${R - L}" height="${Y(1.0) - Y(1.02)}" fill="var(--muted)" fill-opacity="0.35"/>`;
+    ks.forEach((k, i) => { h += T(X(i), B + 20, 'k = ' + k, 'ink', 'middle'); });
+    series.forEach(s => {
+      h += `<path d="${path(s.v.map((v, i) => [X(i), Y(v)]))}" fill="none" stroke="var(--${s.c})" stroke-width="3"/>`;
+      s.v.forEach((v, i) => { h += `<circle cx="${X(i)}" cy="${Y(v)}" r="4" fill="var(--${s.c})"/>`; });
+    });
+    const lab = [[series[0], 0], [series[1], 0], [series[2], -2]];
+    lab.forEach(([s, dy]) => { h += T(X(2) + 12, Y(s.v[2]) + 4 + dy, `${s.n} ${s.v[2].toFixed(2)}`, 'b c-' + s.c); });
+    h += T(L, 22, 'spacing max : min', '');
+    h += T((L + R) / 2, 290, 'mirror bandwidth k, units per scan period', '', 'middle');
+    $('c-spacing').innerHTML = h;
+    legend('l-spacing', [['muted', 'retimed, any drive: 1.00 to 1.02', '', 8]]);
+  })();
+
+  /* 3. Surfel stretch */
+  (function () {
+    const L = 60, R = 440, B = 250, T0 = 36, X = d => L + d / 90 * (R - L), Y = v => B - v / 12 * (B - T0);
+    let h = '';
+    [0, 3, 6, 9, 12].forEach(v => { h += `<line class="gl" x1="${L}" x2="${R}" y1="${Y(v)}" y2="${Y(v)}"/>` + T(L - 8, Y(v) + 4, v, '', 'end'); });
+    [0, 30, 60, 90].forEach(d => { h += T(X(d), B + 20, d + '°', 'ink', 'middle'); });
+    h += `<line class="axis" x1="${L}" x2="${R}" y1="${B}" y2="${B}"/>`;
+    const capAt = Math.acos(1 / 6) * 180 / Math.PI;
+    const raw = [], cap = [];
+    for (let d = 0; d <= 85.01; d += 0.5) { const v = 1 / Math.cos(d * Math.PI / 180); raw.push([X(d), Y(v)]); }
+    for (let d = 0; d <= 89.99; d += 0.5) { const v = Math.min(6, 1 / Math.cos(d * Math.PI / 180)); cap.push([X(d), Y(v)]); }
+    h += `<path d="${path(raw)}" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 4"/>`;
+    h += `<path d="${path(cap)}" fill="none" stroke="var(--amber)" stroke-width="3.25"/>`;
+    h += `<line x1="${X(capAt)}" x2="${X(capAt)}" y1="${Y(6)}" y2="${B}" stroke="var(--amber)" stroke-width="1.25" stroke-dasharray="2 3"/><circle cx="${X(capAt)}" cy="${Y(6)}" r="5" fill="var(--amber)"/>`;
+    h += T(X(capAt) - 10, Y(6) - 10, 'cap 6 from ' + capAt.toFixed(1) + '°', 'b c-amber', 'end');
+    h += T(L, 24, 'stretch of σ₂ over σ₁', '');
+    h += T((L + R) / 2, 292, 'grazing angle θ from the surface normal', '', 'middle');
+    $('c-stretch').innerHTML = h;
+    legend('l-stretch', [['amber', 'min(6, 1/cos θ)', '', 3], ['muted', '1/cos θ, uncapped', '5 4', 2]]);
+  })();
+
+  /* 4. Coverage */
+  (function () {
+    const g = [{ mu: -1.3, sg: 0.8, a: 0.6 }, { mu: 0.1, sg: 0.8, a: 0.8 }, { mu: 1.6, sg: 0.8, a: 0.5 }];
+    const L = 56, R = 450, B = 236, T0 = 30, x0 = -3.6, x1 = 3.8;
+    const X = x => L + (x - x0) / (x1 - x0) * (R - L), Y = v => B - v * (B - T0);
+    const ag = (s, x) => s.a * Math.exp(-0.5 * ((x - s.mu) / s.sg) ** 2);
+    const cov = x => 1 - g.reduce((p, s) => p * (1 - ag(s, x)), 1);
+    let h = '';
+    [0, 0.5, 1].forEach(v => { h += `<line class="gl" x1="${L}" x2="${R}" y1="${Y(v)}" y2="${Y(v)}"/>` + T(L - 8, Y(v) + 4, v, '', 'end'); });
+    h += `<line class="axis" x1="${L}" x2="${R}" y1="${B}" y2="${B}"/>`;
+    const xs = []; for (let x = x0; x <= x1 + 1e-9; x += 0.05) xs.push(x);
+    g.forEach(s => { h += `<path d="${path(xs.map(x => [X(x), Y(ag(s, x))]))}" fill="none" stroke="var(--teal)" stroke-width="2" stroke-opacity="0.8"/>`; });
+    const cp = xs.map(x => [X(x), Y(cov(x))]);
+    h += `<path d="${path(cp)} L${f1(X(x1))} ${B} L${f1(X(x0))} ${B} Z" fill="var(--beam)" fill-opacity="0.12"/>`;
+    h += `<path d="${path(cp)}" fill="none" stroke="var(--beam)" stroke-width="3.25"/>`;
+    h += T(L, 20, 'opacity along a line through the patch', '');
+    h += T((L + R) / 2, 272, 'position along the line, in widths of the middle splat', '', 'middle');
+    $('c-cover').innerHTML = h;
+    legend('l-cover', [['teal', 'αᵢ gᵢ, one per splat', '', 2.5], ['beam', 'combined coverage', '', 3.5]]);
+  })();
+
+  /* 5. Dangent vs uniform angle */
+  (function () {
+    const L = 60, R = 440, B = 250, T0 = 30, X = p => L + p / 90 * (R - L), Y = v => B - v * (B - T0);
+    const dang = p => { const t = Math.tan(p * Math.PI / 180); return Math.abs(t) > 1e9 ? 1 : t / (1 + t); };
+    const step = p => { const r = p * Math.PI / 180, t = Math.tan(r); return (1 / 64) / ((1 / Math.cos(r) ** 2) / ((1 + t) ** 2) * Math.PI / 180); };
+    let h = '';
+    [0, 0.5, 1].forEach(v => { h += `<line class="gl" x1="${L}" x2="${R}" y1="${Y(v)}" y2="${Y(v)}"/>` + T(L - 8, Y(v) + 4, v, '', 'end'); });
+    [0, 30, 60, 90].forEach(p => { h += T(X(p), B + 20, p + '°', 'ink', 'middle'); });
+    h += `<line class="axis" x1="${L}" x2="${R}" y1="${B}" y2="${B}"/>`;
+    h += `<line x1="${X(0)}" y1="${Y(0)}" x2="${X(90)}" y2="${Y(1)}" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 4"/>`;
+    const pts = []; for (let p = 0; p <= 90; p += 1) pts.push([X(p), Y(dang(p))]);
+    h += `<path d="${path(pts)}" fill="none" stroke="var(--beam)" stroke-width="3.25"/>`;
+    [0, 45].forEach(p => { h += `<circle cx="${X(p)}" cy="${Y(dang(p))}" r="6" fill="var(--surface)" stroke="var(--beam)" stroke-width="2"/>`; });
+    h += T(X(10), Y(0) - 8, step(0).toFixed(2) + '° per step at the axis', 'b c-beam');
+    h += T(X(45) + 10, Y(dang(45)) + 22, step(45).toFixed(2) + '° per step at 45°', 'b c-beam');
+    h += T(L, 20, 'd', 'ink');
+    h += T((L + R) / 2, 288, 'bearing φ from the axis where d = 0', '', 'middle');
+    $('c-dang').innerHTML = h;
+    legend('l-dang', [['beam', 'dangent d', '', 3.5], ['muted', 'uniform angle, φ / 90°', '5 4', 2]]);
+  })();
+
+  /* 6. Rotation codec (measured on the 270,491-splat shoe scan) */
+  (function () {
+    const L = 62, R = 340, T0 = 28, B = 262, b0 = 13, b1 = 33, vmin = 0.004, vmax = 0.5;
+    const X = b => L + (b - b0) / (b1 - b0) * (R - L);
+    const Y = v => T0 + (Math.log10(vmax) - Math.log10(v)) / (Math.log10(vmax) - Math.log10(vmin)) * (B - T0);
+    const oct = [[14, .365], [17, .179], [20, .0874], [23, .0436], [26, .0214], [29, .0108], [32, .0054]];
+    const dng = [[14, .367], [17, .180], [20, .0876], [23, .0437], [26, .0215], [29, .0107], [32, .0054]];
+    const can = [[24, .0413], [27, .0212], [30, .0102]];
+    const s3 = [[26, .0414], [29, .0212]];
+    let h = '';
+    [[0.005, '5e-3'], [0.01, '1e-2'], [0.05, '5e-2'], [0.1, '1e-1'], [0.5, '5e-1']].forEach(([v, t]) => { h += `<line class="gl" x1="${L}" x2="${R}" y1="${Y(v)}" y2="${Y(v)}"/>` + T(L - 8, Y(v) + 4, t, 'mono', 'end'); });
+    [14, 20, 26, 32].forEach(b => { h += T(X(b), B + 20, b, 'ink', 'middle'); });
+    h += `<line class="axis" x1="${L}" x2="${R}" y1="${B}" y2="${B}"/>`;
+    h += `<line x1="${L}" x2="${R}" y1="${Y(0.0446)}" y2="${Y(0.0446)}" stroke="var(--muted)" stroke-width="1.75" stroke-dasharray="5 4"/>`;
+    h += T(L + 6, Y(0.0446) - 7, '8-bit input: 4.5e-2', '');
+    const line = (d, c, w) => `<path d="${path(d.map(p => [X(p[0]), Y(p[1])]))}" fill="none" stroke="var(--${c})" stroke-width="${w}"/>`;
+    h += line(oct, 'beam', 3.25) + line(can, 'amber', 3) + line(s3, 'teal', 3);
+    oct.forEach(p => { h += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="3.5" fill="var(--beam)"/>`; });
+    dng.forEach(p => { h += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="6" fill="none" stroke="var(--beam)" stroke-width="1.5"/>`; });
+    can.forEach(p => { h += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="4" fill="var(--amber)"/>`; });
+    s3.forEach(p => { h += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="4" fill="var(--teal)"/>`; });
+    h += T(X(32) + 12, Y(.0054) - 4, 'normal + angle', 'b c-beam');
+    h += T(X(32) + 12, Y(.0054) + 12, 'or dangent', 'c-beam');
+    h += T(X(30) + 12, Y(.0102) - 2, 'canonical', 'b c-amber');
+    h += T(X(30) + 12, Y(.0102) + 13, 'quaternion', 'c-amber');
+    h += T(X(29) + 12, Y(.0212) + 4, 'smallest-three', 'b c-teal');
+    h += T(L, 18, '99th percentile error of the projected 2D covariance (log)', '');
+    h += T((L + R) / 2, 298, 'bits per splat rotation', '', 'middle');
+    $('c-rot').innerHTML = h;
+    legend('l-rot', [['beam', 'octahedral normal + angle (dots) and dangent (rings)', '', 3.25], ['muted', "the 8-bit input file's own error, simulated", '5 4', 2], ['amber', 'canonical quaternion', '', 3], ['teal', 'smallest-three quaternion', '', 3]]);
+  })();
+
+  /* 7. NPD vs confidence (simulated shoe-scan points) */
+  (function () {
+    const lv = ['0.07', '0.05', '0.035', '0.02', '0.014', '0.01'];
+    const conf = [.987, .956, .892, .789, .718, .671], npd = [.881, .923, .921, .893, .854, .838], bl = [.953, .971, .962, .920, .864, .829];
+    const L = 62, R = 350, T0 = 34, B = 246, vmin = 0.6, vmax = 1.0;
+    const X = i => L + 18 + i * (R - L - 36) / 5, Y = v => B - (v - vmin) / (vmax - vmin) * (B - T0);
+    let h = '';
+    [0.6, 0.7, 0.8, 0.9, 1.0].forEach(v => { h += `<line class="gl" x1="${L}" x2="${R}" y1="${Y(v)}" y2="${Y(v)}"/>` + T(L - 8, Y(v) + 4, v.toFixed(1), '', 'end'); });
+    lv.forEach((t, i) => { h += T(X(i), B + 20, t, 'ink', 'middle'); });
+    h += `<line class="axis" x1="${L}" x2="${R}" y1="${B}" y2="${B}"/>`;
+    const xc = (X(1) + X(2)) / 2;
+    h += `<line x1="${xc}" x2="${xc}" y1="${T0 - 8}" y2="${B}" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="2 4"/>`;
+    h += T(xc + 8, Y(0.67), 'NPD ahead,', 'b'); h += T(xc + 8, Y(0.67) + 16, 'to the right', '');
+    const ser = [[conf, 'muted'], [npd, 'amber'], [bl, 'beam']];
+    ser.forEach(([d, c]) => {
+      h += `<path d="${path(d.map((v, i) => [X(i), Y(v)]))}" fill="none" stroke="var(--${c})" stroke-width="${c === 'beam' ? 3.5 : 3}"/>`;
+      d.forEach((v, i) => { h += `<circle cx="${X(i)}" cy="${Y(v)}" r="4" fill="var(--${c})"/>`; });
+    });
+    h += T(X(5) + 12, Y(conf[5]) + 4, 'confidence', 'b');
+    h += T(X(5) + 12, Y(npd[5]) - 6, 'NPD', 'b c-amber');
+    h += T(X(5) + 12, Y(bl[5]) + 12, 'rank blend', 'b c-beam');
+    h += T(L, 22, 'AUC for finding wrong-depth points', '');
+    h += T((L + R) / 2, 288, 'signal-to-background ratio (noisier to the right)', '', 'middle');
+    $('c-npd').innerHTML = h;
+    legend('l-npd', [['muted', 'peak over total photons', '', 3], ['amber', 'neighbor density', '', 3], ['beam', '50/50 rank blend', '', 3.5]]);
+  })();
+
+  /* 8. Edge storage and sort cost (world countries) */
+  (function () {
+    const L = 168, R = 410;
+    let h = '';
+    const bars = (y0, title, rows, max, unit, dec) => {
+      h += T(8, y0, title, 'ink b');
+      rows.forEach((r, i) => {
+        const y = y0 + 14 + i * 30, w = r[1] / max * (R - L);
+        h += T(L - 10, y + 14, r[0], '', 'end');
+        h += `<rect x="${L}" y="${y}" width="${Math.max(w, 2)}" height="20" rx="2" fill="var(--${r[2] ? 'beam' : 'muted'})" fill-opacity="${r[2] ? 1 : 0.55}"/>`;
+        h += T(L + w + 8, y + 15, (Number.isInteger(r[1]) ? r[1] : r[1].toFixed(r[1] < 10 && dec === 0 ? 1 : dec)) + unit, r[2] ? 'ink b mono' : 'mono');
+      });
+    };
+    bars(20, 'Bytes per edge (smaller is better)', [['int32 x, y', 8.0, 0], ['heading + length', 2.98, 0], ['delta, Elias gamma', 1.72, 1]], 8.0, ' B', 2);
+    bars(160, 'Sort time, ns per edge (smaller is better)', [['atan2 in comparator', 671, 0], ['atan2 keys', 122, 0], ['exact cross product', 121, 0], ['dangent keys', 66, 1], ['radix, keys only', 12.9, 1], ['radix + tie-break, exact', 45, 1]], 671, ' ns', 0);
+    $('c-edge').innerHTML = h;
+  })();
+})();
+</script>
+
+</body></html>
