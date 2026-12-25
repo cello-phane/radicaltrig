@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>3D scanning cheatsheet visual</title>
-<meta name="claude:search" content="A one-page visual companion to a 3D scanning cheatsheet. Eight charts cover lidar scan geometry, splat shape and blending, the dangent direction code, splat rotation storage, noise filtering for single-photon lidar, and edge sorting cost. Each chart is labeled with where its numbers come from. Looks like a technical poster or reference sheet.">
+<meta name="claude:search" content="A one-page visual companion to a 3D scanning cheatsheet. Ten charts cover lidar scan geometry, splat shape and blending, the dangent direction code, splat rotation storage, noise filtering for single-photon lidar (including a range-image window version), volume error from a laser line and camera, and edge sorting cost. Each chart is labeled with where its numbers come from. Looks like a technical poster or reference sheet.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
@@ -164,6 +164,22 @@ footer a { color: var(--beam); }
     </article>
 
     <article class="card">
+      <div class="meta"><span class="area">Lidar noise</span><span class="chip">my test · simulated range image</span></div>
+      <h3>A depth-gated pixel window matches the voxel hash until noise is heavy; without the gate it is chance</h3>
+      <svg id="c-rimg" viewBox="0 0 480 300" role="img" aria-label="AUC for neighbor density on a range image: voxel hash, 5 by 5 gated window, 9 by 9 gated window and ungated window at three noise levels"></svg>
+      <div class="legend" id="l-rimg"></div>
+      <p class="note">Shoe-scan splat centers rasterised to an orthographic range image (about 20,000 pixels, view along z, mean of 2 trials). A window neighbor counts only if its estimated depth is within the ball radius. Orthographic, no holes, smooth surface: all favorable to the windows. Neither method was timed.</p>
+    </article>
+
+    <article class="card">
+      <div class="meta"><span class="area">Camera and laser</span><span class="chip">my simulation</span></div>
+      <h3>Volume from a laser line is limited by calibration, not noise: 5 mm of camera height costs 2.5%</h3>
+      <svg id="c-vol" viewBox="0 0 480 300" role="img" aria-label="Volume error in percent for six error sources in a simulated laser-line height-map scan"></svg>
+      <div class="legend" id="l-vol"></div>
+      <p class="note">Camera 600 mm above the table, 1400 px focal length, baseline 100 mm, dome object unless noted. No shadowing, glare or lens distortion. A height map cannot see an overhang: a sphere resting on the table came out 29% too large (not drawn).</p>
+    </article>
+
+    <article class="card">
       <div class="meta"><span class="area">Dangent</span><span class="chip">my test · world countries</span></div>
       <h3>Delta coding stores edges smaller. Dangent keys sort up to 50 times faster, or 3 to 4 times faster in exact order</h3>
       <svg id="c-edge" viewBox="0 0 480 354" role="img" aria-label="Bytes per edge for three encodings and sort time per edge for five methods"></svg>
@@ -172,8 +188,8 @@ footer a { color: var(--beam); }
   </div>
 
   <footer>
-    <p><strong>Limits.</strong> The two "my test" charts use one scene (a shoe scan) or one simulated object, a photon model not calibrated to a sensor, and no rendered images. The sort timings come from one cloud core.</p>
-    <p><strong>Sources.</strong> Noise filtering after <a href="https://arxiv.org/abs/2508.00169">Goyal et al., Robust 3D Object Detection using Probabilistic Point Clouds from Single-Photon LiDARs</a>. Everything else is from the cheatsheet document this page accompanies.</p>
+    <p><strong>Limits.</strong> The "my test" and "my simulation" charts use one scene (a shoe scan) or one simulated object, a photon model not calibrated to a sensor, a laser-line model with no shadowing, glare or lens distortion, and no rendered images. The sort timings come from one cloud core.</p>
+    <p><strong>Sources.</strong> Noise filtering after <a href="https://arxiv.org/abs/2508.00169">Goyal et al., Robust 3D Object Detection using Probabilistic Point Clouds from Single-Photon LiDARs</a>. The range-image comparison is discussed in the context of <a href="https://arxiv.org/abs/2503.17491">Giacomini et al., Splat-LOAM</a>, which I read but did not run. Everything else is from the cheatsheet document this page accompanies.</p>
   </footer>
 </div>
 
@@ -358,6 +374,48 @@ footer a { color: var(--beam); }
     h += T((L + R) / 2, 288, 'signal-to-background ratio (noisier to the right)', '', 'middle');
     $('c-npd').innerHTML = h;
     legend('l-npd', [['muted', 'peak over total photons', '', 3], ['amber', 'neighbor density', '', 3], ['beam', '50/50 rank blend', '', 3.5]]);
+  })();
+
+  /* 9. Range-image NPD windows (view along z) */
+  (function () {
+    const g = ['0.05', '0.02', '0.01'];
+    const ser = [['voxel hash', [.962, .958, .900], 'beam'], ['5×5 gated', [.953, .943, .773], 'amber'], ['9×9 gated', [.956, .950, .834], 'teal'], ['5×5, no gate', [.505, .504, .505], 'muted']];
+    const L = 62, R = 460, T0 = 34, B = 246, vmin = 0.5, vmax = 1.0, gw = (R - L) / 3, bw = (gw - 28) / 4;
+    const Y = v => B - (v - vmin) / (vmax - vmin) * (B - T0);
+    let h = '';
+    [0.5, 0.6, 0.7, 0.8, 0.9, 1.0].forEach(v => { h += `<line class="gl" x1="${L}" x2="${R}" y1="${Y(v)}" y2="${Y(v)}"/>` + T(L - 8, Y(v) + 4, v.toFixed(1), '', 'end'); });
+    g.forEach((t, gi) => {
+      const x0 = L + gi * gw + 14;
+      ser.forEach(([n, d, c], si) => {
+        const x = x0 + si * bw, y = Y(d[gi]);
+        h += `<rect x="${f1(x + 1)}" y="${f1(y)}" width="${f1(bw - 2)}" height="${f1(B - y)}" rx="2" fill="var(--${c})" fill-opacity="${c === 'muted' ? 0.55 : 1}"/>`;
+        h += T(x + bw / 2, y - 5, Math.round(d[gi] * 100), 'mono', 'middle');
+      });
+      h += T(L + gi * gw + gw / 2, B + 20, g[gi], 'ink', 'middle');
+    });
+    h += `<line class="axis" x1="${L}" x2="${R}" y1="${B}" y2="${B}"/>`;
+    h += T(L, 22, 'AUC × 100 for finding wrong-depth points', '');
+    h += T((L + R) / 2, 288, 'signal-to-background ratio (noisier to the right)', '', 'middle');
+    $('c-rimg').innerHTML = h;
+    legend('l-rimg', ser.map(s => [s[2], s[0], '', 6]));
+  })();
+
+  /* 10. Laser-line volume error sources (simulation) */
+  (function () {
+    const rows = [['line noise 2 px (σ)', -0.75, 'muted'], ['10 mm step, box with vertical walls', -4.2, 'muted'], ['baseline 1 mm too long (1%)', -0.9, 'amber'], ['baseline 3 mm too long (3%)', -2.7, 'amber'], ['camera height 5 mm too large', 2.5, 'amber'], ['camera height 20 mm too large', 10.1, 'amber']];
+    const L = 40, R = 440, vmin = -5, vmax = 12, X = v => L + (v - vmin) / (vmax - vmin) * (R - L), x0 = X(0);
+    let h = '';
+    [-4, 0, 4, 8, 12].forEach(v => { h += `<line class="gl" x1="${X(v)}" x2="${X(v)}" y1="34" y2="262"/>` + T(X(v), 280, (v > 0 ? '+' : '') + v + '%', '', 'middle'); });
+    rows.forEach((r, i) => {
+      const y = 40 + i * 38, xa = X(r[1]);
+      h += T(L, y + 10, r[0], 'ink');
+      h += `<rect x="${f1(Math.min(x0, xa))}" y="${y + 16}" width="${f1(Math.max(Math.abs(xa - x0), 2))}" height="14" rx="2" fill="var(--${r[2]})" fill-opacity="${r[2] === 'muted' ? 0.55 : 1}"/>`;
+      h += r[1] < 0 ? T(xa - 6, y + 27, r[1].toFixed(1) + '%', 'mono b', 'end') : T(xa + 6, y + 27, '+' + r[1].toFixed(1) + '%', 'mono b');
+    });
+    h += `<line class="axis" x1="${x0}" x2="${x0}" y1="34" y2="262"/>`;
+    h += T(L, 22, 'volume error, percent', '');
+    $('c-vol').innerHTML = h;
+    legend('l-vol', [['amber', 'calibration (a known length is wrong)', '', 6], ['muted', 'noise and step size', '', 6]]);
   })();
 
   /* 8. Edge storage and sort cost (world countries) */
