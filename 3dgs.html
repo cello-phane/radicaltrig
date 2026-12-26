@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>3D scanning cheatsheet visual</title>
-<meta name="claude:search" content="A one-page visual companion to a 3D scanning cheatsheet. Ten charts cover lidar scan geometry, splat shape and blending, the dangent direction code, splat rotation storage, noise filtering for single-photon lidar (including a range-image window version), volume error from a laser line and camera, and edge sorting cost. Each chart is labeled with where its numbers come from. Looks like a technical poster or reference sheet.">
+<meta name="claude:search" content="A one-page visual companion to a 3D scanning cheatsheet. Eleven charts cover lidar scan geometry, splat shape and blending, the dangent direction code, splat rotation storage, noise filtering for single-photon lidar (including a range-image window version and gated map updates), volume error from a laser line and camera, and edge sorting cost. Each chart is labeled with where its numbers come from. Looks like a technical poster or reference sheet.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
@@ -149,10 +149,10 @@ footer a { color: var(--beam); }
 
     <article class="card">
       <div class="meta"><span class="area">Compression</span><span class="chip">my test · one scene</span></div>
-      <h3>Normal plus tangent angle reaches the 8‑bit quaternion's own error at 23 bits</h3>
+      <h3>Normal plus tangent angle gets within 20 percent of an 8‑bit quaternion file's error at 23 bits</h3>
       <svg id="c-rot" viewBox="0 0 480 310" role="img" aria-label="99th percentile projected covariance error against bits per splat rotation for four codecs"></svg>
       <div class="legend" id="l-rot"></div>
-      <p class="note">270,491 splats from a running-shoe scan, random orthographic views, closed loop. A dangent matches a uniform angle (p99 ratio 1.004 at 23 bits, 7/7/9 split). The tangent alone is 1.20 times worse, but it carries only about 4 percent of the rotation error at that split. When the tangent carries most of the error (8/8/7 on synthetic rotations) the penalty returns at 1.15 to 1.22 times. The 8-bit input line is simulated, because the original rotations were not available.</p>
+      <p class="note">270,491 splats from a shoe scan, random orthographic views, closed loop. A dangent matches a uniform angle (p99 ratio 1.004 at 23 bits, 7/7/9 split). The tangent alone is 1.20 times worse in rotation p99, but it carries only about 4 percent of the rotation error at that split. At tangent-light splits the penalty returns: 1.14 to 1.22 times in rotation p99 but only 1.03 to 1.06 times in 2D covariance p99. By 2D error, which is what rendering sees, 7/7/9 is the best split on both the shoe and random rotations. The dashed line simulates storing this scan's rotations as 8-bit quaternions (3.7e-2; 4.4e-2 for random rotations), because the original rotations were not available. Quaternion codecs exist only in 3-bit steps. At equal error the octahedral form saves about 1 bit against canonical and 3 against smallest-three (interpolated).</p>
     </article>
 
     <article class="card">
@@ -168,7 +168,15 @@ footer a { color: var(--beam); }
       <h3>A depth-gated pixel window matches the voxel hash until noise is heavy; without the gate it is chance</h3>
       <svg id="c-rimg" viewBox="0 0 480 300" role="img" aria-label="AUC for neighbor density on a range image: voxel hash, 5 by 5 gated window, 9 by 9 gated window and ungated window at three noise levels"></svg>
       <div class="legend" id="l-rimg"></div>
-      <p class="note">Shoe-scan splat centers rasterised to an orthographic range image (about 20,000 pixels, view along z, mean of 2 trials). A window neighbor counts only if its estimated depth is within the ball radius. Orthographic, no holes, smooth surface: all favorable to the windows. Neither method was timed.</p>
+      <p class="note">Shoe-scan splat centers rasterised to an orthographic range image (about 20,000 pixels, view along z, mean of 2 trials). A window neighbor counts only if its estimated depth is within the ball radius. Orthographic, no holes, smooth surface: all favorable to the windows. Neither method was timed. Separately, a camera matrix built from the cloud's own field of view filled 50 to 54% of a test image, against 2 to 4% for a datasheet field of view, but it makes pixels non-square (13 to 1 at 1024×64).</p>
+    </article>
+
+    <article class="card">
+      <div class="meta"><span class="area">Lidar noise</span><span class="chip">my test · simulated map update</span></div>
+      <h3>Adding splats where the map disagrees with a noisy scan needs a gate, and a neighbor-checked score gates best</h3>
+      <svg id="c-dens" viewBox="0 0 480 300" role="img" aria-label="Share of newly added splats that carry the correct depth at three noise levels with no gate, a confidence gate and a depth-checked window gate"></svg>
+      <div class="legend" id="l-dens"></div>
+      <p class="note">A coarse map with one hole and one stale patch (33.7% of pixels need an update). A new noisy scan adds a splat where the map is uncovered or its depth differs by more than 0.02; a gate keeps the top 50% by score. At 0.02 the window gate overwrote 8% of good map pixels, the confidence gate 19% and no gate 57%. At 0.01 every gate still overwrote more than a third. One view, exact map except the stale patch.</p>
     </article>
 
     <article class="card">
@@ -319,19 +327,20 @@ footer a { color: var(--beam); }
 
   /* 6. Rotation codec (measured on the 270,491-splat shoe scan) */
   (function () {
-    const L = 62, R = 340, T0 = 28, B = 262, b0 = 13, b1 = 33, vmin = 0.004, vmax = 0.5;
+    const L = 62, R = 340, T0 = 28, B = 262, b0 = 11, b1 = 33, vmin = 0.004, vmax = 0.8;
     const X = b => L + (b - b0) / (b1 - b0) * (R - L);
     const Y = v => T0 + (Math.log10(vmax) - Math.log10(v)) / (Math.log10(vmax) - Math.log10(vmin)) * (B - T0);
-    const oct = [[14, .365], [17, .179], [20, .0874], [23, .0436], [26, .0214], [29, .0108], [32, .0054]];
-    const dng = [[14, .367], [17, .180], [20, .0876], [23, .0437], [26, .0215], [29, .0107], [32, .0054]];
-    const can = [[24, .0413], [27, .0212], [30, .0102]];
-    const s3 = [[26, .0414], [29, .0212]];
+    const oct = [[14, .371], [16, .193], [18, .126], [20, .0875], [22, .0478], [23, .0435], [24, .0312], [26, .0216], [28, .0119], [30, .0078], [32, .0054]];
+    const dng = [[14, .373], [16, .193], [18, .129], [20, .0875], [22, .0482], [23, .0436], [24, .0319], [26, .0217], [28, .0120], [30, .0080], [32, .0054]];
+    const can = [[12, .646], [15, .307], [18, .151], [21, .0764], [24, .0418], [27, .0213], [30, .0101]];
+    const s3 = [[14, .646], [17, .307], [20, .151], [23, .0765], [26, .0418], [29, .0213], [32, .0101]];
     let h = '';
     [[0.005, '5e-3'], [0.01, '1e-2'], [0.05, '5e-2'], [0.1, '1e-1'], [0.5, '5e-1']].forEach(([v, t]) => { h += `<line class="gl" x1="${L}" x2="${R}" y1="${Y(v)}" y2="${Y(v)}"/>` + T(L - 8, Y(v) + 4, t, 'mono', 'end'); });
     [14, 20, 26, 32].forEach(b => { h += T(X(b), B + 20, b, 'ink', 'middle'); });
     h += `<line class="axis" x1="${L}" x2="${R}" y1="${B}" y2="${B}"/>`;
-    h += `<line x1="${L}" x2="${R}" y1="${Y(0.0446)}" y2="${Y(0.0446)}" stroke="var(--muted)" stroke-width="1.75" stroke-dasharray="5 4"/>`;
-    h += T(L + 6, Y(0.0446) - 7, '8-bit input: 4.5e-2', '');
+    h += `<line x1="${L}" x2="${R}" y1="${Y(0.0365)}" y2="${Y(0.0365)}" stroke="var(--muted)" stroke-width="1.75" stroke-dasharray="5 4"/>`;
+    h += T(R + 8, Y(0.0365) - 2, '8-bit file,', '');
+    h += T(R + 8, Y(0.0365) + 13, 'simulated 3.7e-2', '');
     const line = (d, c, w) => `<path d="${path(d.map(p => [X(p[0]), Y(p[1])]))}" fill="none" stroke="var(--${c})" stroke-width="${w}"/>`;
     h += line(oct, 'beam', 3.25) + line(can, 'amber', 3) + line(s3, 'teal', 3);
     oct.forEach(p => { h += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="3.5" fill="var(--beam)"/>`; });
@@ -340,13 +349,12 @@ footer a { color: var(--beam); }
     s3.forEach(p => { h += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="4" fill="var(--teal)"/>`; });
     h += T(X(32) + 12, Y(.0054) - 4, 'normal + angle', 'b c-beam');
     h += T(X(32) + 12, Y(.0054) + 12, 'or dangent', 'c-beam');
-    h += T(X(30) + 12, Y(.0102) - 2, 'canonical', 'b c-amber');
-    h += T(X(30) + 12, Y(.0102) + 13, 'quaternion', 'c-amber');
-    h += T(X(29) + 12, Y(.0212) + 4, 'smallest-three', 'b c-teal');
+    h += T(X(30) - 8, Y(.0101) + 20, 'canonical quaternion', 'b c-amber', 'end');
+    h += T(X(32) + 12, Y(.0101) + 4, 'smallest-three', 'b c-teal');
     h += T(L, 18, '99th percentile error of the projected 2D covariance (log)', '');
     h += T((L + R) / 2, 298, 'bits per splat rotation', '', 'middle');
     $('c-rot').innerHTML = h;
-    legend('l-rot', [['beam', 'octahedral normal + angle (dots) and dangent (rings)', '', 3.25], ['muted', "the 8-bit input file's own error, simulated", '5 4', 2], ['amber', 'canonical quaternion', '', 3], ['teal', 'smallest-three quaternion', '', 3]]);
+    legend('l-rot', [['beam', 'octahedral normal + angle (dots) and dangent (rings)', '', 3.25], ['muted', "an 8-bit quaternion file's own error, simulated", '5 4', 2], ['amber', 'canonical quaternion', '', 3], ['teal', 'smallest-three quaternion', '', 3]]);
   })();
 
   /* 7. NPD vs confidence (simulated shoe-scan points) */
@@ -394,10 +402,34 @@ footer a { color: var(--beam); }
       h += T(L + gi * gw + gw / 2, B + 20, g[gi], 'ink', 'middle');
     });
     h += `<line class="axis" x1="${L}" x2="${R}" y1="${B}" y2="${B}"/>`;
-    h += T(L, 22, 'AUC × 100 for finding wrong-depth points', '');
+    h += T(L, 22, 'AUC for finding wrong-depth points (bar labels are AUC × 100)', '');
     h += T((L + R) / 2, 288, 'signal-to-background ratio (noisier to the right)', '', 'middle');
     $('c-rimg').innerHTML = h;
     legend('l-rimg', ser.map(s => [s[2], s[0], '', 6]));
+  })();
+
+  /* 11. Densification gates (simulation): share of new splats with correct depth, 50% keep */
+  (function () {
+    const g = ['0.05', '0.02', '0.01'];
+    const ser = [['no gate', [86.2, 20.1, 5.2], 'muted'], ['confidence gate', [100, 36.1, 7.6], 'amber'], ['window gate', [99.3, 63.2, 9.4], 'beam']];
+    const L = 62, R = 460, T0 = 34, B = 246, vmin = 0, vmax = 100, gw = (R - L) / 3, bw = (gw - 28) / 3;
+    const Y = v => B - (v - vmin) / (vmax - vmin) * (B - T0);
+    let h = '';
+    [0, 25, 50, 75, 100].forEach(v => { h += `<line class="gl" x1="${L}" x2="${R}" y1="${Y(v)}" y2="${Y(v)}"/>` + T(L - 8, Y(v) + 4, v, '', 'end'); });
+    g.forEach((t, gi) => {
+      const x0 = L + gi * gw + 14;
+      ser.forEach(([n, d, c], si) => {
+        const x = x0 + si * bw, y = Y(d[gi]);
+        h += `<rect x="${f1(x + 1)}" y="${f1(y)}" width="${f1(bw - 2)}" height="${f1(B - y)}" rx="2" fill="var(--${c})" fill-opacity="${c === 'muted' ? 0.55 : 1}"/>`;
+        h += T(x + bw / 2, y - 5, Math.round(d[gi]), 'mono', 'middle');
+      });
+      h += T(L + gi * gw + gw / 2, B + 20, g[gi], 'ink', 'middle');
+    });
+    h += `<line class="axis" x1="${L}" x2="${R}" y1="${B}" y2="${B}"/>`;
+    h += T(L, 22, 'new splats with correct depth, percent', '');
+    h += T((L + R) / 2, 288, 'signal-to-background ratio (noisier to the right)', '', 'middle');
+    $('c-dens').innerHTML = h;
+    legend('l-dens', ser.map(s => [s[2], s[0], '', 6]));
   })();
 
   /* 10. Laser-line volume error sources (simulation) */
