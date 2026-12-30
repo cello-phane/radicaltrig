@@ -14,7 +14,7 @@
 </style></head><body>
 <canvas id="c"></canvas>
 <canvas id="gizmo" width="240" height="240" style="position:fixed;top:10px;right:10px;width:120px;height:120px;pointer-events:auto;z-index:5;border-radius:50%"></canvas>
-<div id="hud"><div><input type="file" id="file" accept=".splatpk"> <input type="text" id="url" placeholder="https://github.com/cello-phane/radicaltrig/splatdemo.splatpk" size="26" spellcheck="false"> <button id="loadurl">load</button>  <button id="reset" title="back to the starting view">reset view</button> <button id="defaults">default look</button> <span class="dim">H hides this panel</span></div>
+<div id="hud"><div><input type="file" id="file" accept=".splatpk"> <input type="text" id="url" placeholder="load from a github link.." size="26" spellcheck="false"> <button id="loadurl">load</button> <button id="loadDemourl">load demo</button> <button id="reset" title="back to the starting view">reset view</button> <button id="defaults">default look</button> <br><span class="dim">H hides this panel</span></div>
 <div><label>camera <select id="cam"><option value="orbit">orbit</option><option value="fly">free-fly</option></select></label>
 <label><input type="checkbox" id="lock" checked> keep up axis (turntable)</label> <button id="pickg" title="click a point on the ground; the up axis becomes the normal of the surface around it">pick ground</button> <span class="dim" id="upv"></span>
 <label>aspect <select id="aspect"><option value="fill">fill window</option><option>16:9</option><option>21:9</option><option>4:3</option><option>1:1</option><option value="custom">custom</option></select> <input id="aspectc" type="text" size="9" value="1919x910" hidden></label></div>
@@ -729,7 +729,38 @@ async function loadRemote(url) {
   }
 }
 
+const DEMO_URL = 'https://raw.githubusercontent.com/cello-phane/radicaltrig/refs/heads/main/splatdemo.splatpk';
 const urlInput = $('url');
+
+function resolveGitHubUrl(rawUrl) {
+  let u;
+  try {
+    u = new URL(rawUrl.trim());
+  } catch {
+    return rawUrl.trim();
+  }
+  if (u.hostname === 'raw.githubusercontent.com') return u.toString();
+  if (u.hostname !== 'github.com' && u.hostname !== 'www.github.com') return u.toString();
+
+  const parts = u.pathname.split('/').filter(Boolean);
+  if (parts.length < 3) return u.toString();
+
+  const [owner, repo, ...rest] = parts;
+  let ref = 'refs/heads/main';
+  let fileParts = rest;
+
+  if (rest[0] === 'blob' || rest[0] === 'raw') {
+    if (rest.length < 3) return u.toString();
+    ref = `refs/heads/${rest[1]}`;
+    fileParts = rest.slice(2);
+  } else if (rest[0] === 'refs' && rest[1] === 'heads' && rest.length >= 4) {
+    ref = `${rest[0]}/${rest[1]}/${rest[2]}`;
+    fileParts = rest.slice(3);
+  }
+
+  return `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${fileParts.join('/')}`;
+}
+
 function triggerRemoteLoad() {
   const raw = urlInput.value.trim();
   if (!raw) return;
@@ -739,8 +770,15 @@ function triggerRemoteLoad() {
 }
 
 $('loadurl').addEventListener('click', triggerRemoteLoad);
+$('loadDemourl').addEventListener('click', () => {
+  urlInput.value = DEMO_URL;
+  loadRemote(DEMO_URL);
+});
 urlInput.addEventListener('keydown', e => {
-  if (e.key === 'Enter') { e.preventDefault(); triggerRemoteLoad(); }
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    triggerRemoteLoad();
+  }
 });
 
 // Drag-and-drop a local .splatpk onto the page
@@ -760,7 +798,7 @@ if (initialSrc) {
   urlInput.value = initialSrc;
   loadRemote(initialSrc);
 }
-  
+
 // test hook: render one Fibonacci view into a float framebuffer and return 8-bit RGB (rows top-down, rounded like splatrender)
 window.__sv = {
   basis: () => JSON.parse(JSON.stringify(lockBox.checked ? basisFromAzEl(az, el) : B)),
