@@ -16,7 +16,7 @@
 <canvas id="gizmo" width="240" height="240" style="position:fixed;top:10px;right:10px;width:120px;height:120px;pointer-events:auto;z-index:5;border-radius:50%"></canvas>
 <div id="hud"><div><input type="file" id="file" accept=".splatpk"> <input type="text" id="url" placeholder="or a URL to a .splatpk" size="26" spellcheck="false"> <button id="loadurl" title="shift-click downloads again even if a copy is stored">load</button> <button id="loadDemourl" title="load the sample scene from the radicaltrig repository">load demo</button> <button id="reset" title="back to the starting view">reset view</button> <button id="defaults">default look</button> <span class="dim">H hides this panel</span></div>
 <div><label>camera <select id="cam"><option value="orbit">orbit</option><option value="fly">free-fly</option></select></label>
-<label><input type="checkbox" id="lock" checked> keep up axis (turntable)</label> <button id="pickg" title="click a point on the ground; the up axis becomes the normal of the surface around it">pick ground</button> <span class="dim" id="upv"></span>
+<label><input type="checkbox" id="lock" checked> keep up axis (turntable)</label> <span class="dim" id="upv"></span>
 <label>aspect <select id="aspect"><option value="fill">fill window</option><option>16:9</option><option>21:9</option><option>4:3</option><option>1:1</option><option value="custom">custom</option></select> <input id="aspectc" type="text" size="9" value="1919x910" hidden></label></div>
 <div class="sl"><label for="fov">field of view</label><input type="range" id="fov" min="15" max="100" step="1" value="45"><span><span id="fovv"></span>&deg;</span>
 <label for="opa">opacity</label><input type="range" id="opa" min="0.25" max="2" step="0.01" value="1"><span>&times;<span id="opav"></span></span>
@@ -399,7 +399,7 @@ const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit3 = a => { const l = Math.hypot(...a); return a.map(v => v / l); };
 function rot3(v, ax, th) { const c = radicalCosine(th), s = radicalSine(th), d = dot3(ax, v) * (1 - c), x = cr3(ax, v);   // Rodrigues
   return [v[0] * c + x[0] * s + ax[0] * d, v[1] * c + x[1] * s + ax[1] * d, v[2] * c + x[2] * s + ax[2] * d]; }
-let UP = [0, -1, 0];   // the locked axis: "keep up axis" turns about this (default -Y, as in the scene and the JS convention; a gizmo click or a picked ground plane replaces it)
+let UP = [0, -1, 0];   // the locked axis: "keep up axis" turns about this (default -Y, as in the scene and the JS convention; a gizmo click replaces it)
 function upFrame() {   // e1, e2 span the plane perpendicular to UP; for UP = +Z this is (x, y)
   const h = Math.abs(UP[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], k = dot3(h, UP), e1 = unit3([h[0] - k * UP[0], h[1] - k * UP[1], h[2] - k * UP[2]]);
   return [e1, cr3(UP, e1)]; }
@@ -441,8 +441,7 @@ lockBox.addEventListener('change', () => {
   else B = basisFromAzEl(az, el);
   dirty = true; });
 
-// ---- choosing the locked axis: a menu of the six world axes, or "pick ground": click a point on the ground and the up axis becomes the normal
-// of a plane fitted to the splats around it (PCA, smallest eigenvector), turned to face the camera. The view direction is kept, so the picture does not jump
+// ---- choosing the locked axis: click an axis ball in the gizmo (see gizmoClick). The view direction is kept, so the picture does not jump
 // except for the roll that the new turntable axis implies.
 $('upv').textContent = 'up = -Y (0.000, -1.000, 0.000)';   // the default: the lock is ticked at load and UP starts as -Y
 function setUp(u, label, forceLock) {
@@ -452,30 +451,6 @@ function setUp(u, label, forceLock) {
   if (lockBox.checked) [az, el] = azElFromFw(fw);
   $('upv').textContent = label ? label + ' (' + UP.map(v => v.toFixed(3)).join(', ') + ')' : '';
   dirty = true; }
-let picking = false;
-$('pickg').addEventListener('click', () => { picking = !picking; $('pickg').textContent = picking ? 'click the ground...' : 'pick ground'; canvas.style.cursor = picking ? 'crosshair' : ''; $('pickg').blur(); });
-function fitGround(px, py) {   // px, py: canvas pixel; returns a unit normal or null
-  const Bs = curBasis(), size = Math.max(canvas.width, canvas.height), f = 0.5 * size / TAN(fov) * zoom, C = viewFromBasis(Bs, fov, size, zoom).cam;
-  const sx = (px - canvas.width / 2) / f, sy = (py - canvas.height / 2) / f;
-  const ray = unit3([0, 1, 2].map(i => Bs.fw[i] + sx * Bs.rt[i] + sy * Bs.dn[i])), {n, pos, radius} = S, step = Math.max(1, Math.floor(n / 300000)), ds = [];
-  for (let i = 0; i < n; i += step) {   // splats close to the ray, in angle; the front 20% of their depths is the surface that was clicked
-    const dx = pos[3 * i] - C[0], dy = pos[3 * i + 1] - C[1], dz = pos[3 * i + 2] - C[2], d = dx * ray[0] + dy * ray[1] + dz * ray[2];
-    if (d <= 0.02 * radius) continue; const r2 = dx * dx + dy * dy + dz * dz - d * d;
-    if (r2 < 0.0009 * d * d) ds.push(d); }
-  if (ds.length < 5) return null;
-  ds.sort((a, b) => a - b); const dh = ds[Math.floor(0.2 * ds.length)], H = [0, 1, 2].map(i => C[i] + dh * ray[i]), R2 = (0.06 * radius) ** 2;
-  let m = [0, 0, 0], cnt = 0, st = Math.max(1, Math.floor(n / 400000));
-  for (let i = 0; i < n; i += st) { const x = pos[3 * i] - H[0], y = pos[3 * i + 1] - H[1], z = pos[3 * i + 2] - H[2];
-    if (x * x + y * y + z * z < R2) { m[0] += x; m[1] += y; m[2] += z; cnt++; } }
-  if (cnt < 30) return null; m = m.map(v => v / cnt);
-  const c = [0, 0, 0, 0, 0, 0];   // xx xy xz yy yz zz
-  for (let i = 0; i < n; i += st) { const x = pos[3 * i] - H[0], y = pos[3 * i + 1] - H[1], z = pos[3 * i + 2] - H[2];
-    if (x * x + y * y + z * z < R2) { const a = x - m[0], b = y - m[1], g = z - m[2]; c[0] += a * a; c[1] += a * b; c[2] += a * g; c[3] += b * b; c[4] += b * g; c[5] += g * g; } }
-  const tr = c[0] + c[3] + c[5], M = [[tr - c[0], -c[1], -c[2]], [-c[1], tr - c[3], -c[4]], [-c[2], -c[4], tr - c[5]]];   // largest eigenvector of M = smallest of the covariance
-  let v = unit3([0.57, 0.6, 0.55]); for (let k = 0; k < 60; k++) v = unit3(M.map(r => dot3(r, v)));
-  if (dot3(v, ray) > 0) v = v.map(q => -q);   // face the camera
-  return v; }
-let down = null;
 // click an axis ball in the gizmo to make it the locked up axis: first click locks +axis, a second click on the same one flips it to -axis, a third unlocks.
 // (A scene that sits upside down under +Y is then turned over with one more click.) The view direction is kept at each step.
 function gizmoClick(h) {
@@ -485,13 +460,6 @@ function gizmoClick(h) {
   else setUp(h.v, 'up = +' + h.n, true); }
 function overGizmo(e) { const r = gizmo.getBoundingClientRect(); const x = e.clientX - r.left, y = e.clientY - r.top;
   return gHits.filter(h => Math.hypot(h.x - x, h.y - y) < h.r + 4).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0]; }
-canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
-canvas.addEventListener('pointerup', e => {
-  if (!picking || !S || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
-  const r = canvas.getBoundingClientRect(), nrm = fitGround((e.clientX - r.left) * canvas.width / r.width, (e.clientY - r.top) * canvas.height / r.height);
-  picking = false; $('pickg').textContent = 'pick ground'; canvas.style.cursor = '';
-  if (!nrm) { $('upv').textContent = 'no surface found there, try again'; return; }
-  setUp(nrm, 'ground', true); });
 $('cam').addEventListener('change', () => { if (S) setMode($('cam').value); $('cam').blur(); });   // blur: a focused select would swallow W A S D and V
 $('reset').addEventListener('click', () => { if (S) homeView(); });
 
