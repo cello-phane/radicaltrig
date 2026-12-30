@@ -671,6 +671,35 @@ $('file').addEventListener('change', async e => {
 
 const DEFAULT_SRC = '';
 
+function resolveGitHubUrl(rawUrl) {
+  let u;
+  try {
+    u = new URL(rawUrl.trim());
+  } catch {
+    return rawUrl.trim();
+  }
+  if (u.hostname === 'raw.githubusercontent.com') return u.toString();
+  if (u.hostname !== 'github.com' && u.hostname !== 'www.github.com') return u.toString();
+
+  const parts = u.pathname.split('/').filter(Boolean);
+  if (parts.length < 3) return u.toString();
+
+  const [owner, repo, ...rest] = parts;
+  let ref = 'refs/heads/main';
+  let fileParts = rest;
+
+  if (rest[0] === 'blob' || rest[0] === 'raw') {
+    if (rest.length < 3) return u.toString();
+    ref = `refs/heads/${rest[1]}`;
+    fileParts = rest.slice(2);
+  } else if (rest[0] === 'refs' && rest[1] === 'heads' && rest.length >= 4) {
+    ref = `${rest[0]}/${rest[1]}/${rest[2]}`;
+    fileParts = rest.slice(3);
+  }
+
+  return `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${fileParts.join('/')}`;
+}
+
 async function loadRemote(url) {
   $('stats').textContent = 'downloading…';
   try {
@@ -700,11 +729,15 @@ async function loadRemote(url) {
   }
 }
 
-  const urlInput = $('url');
+const urlInput = $('url');
 function triggerRemoteLoad() {
-  const u = urlInput.value.trim();
-  if (u) loadRemote(u);
+  const raw = urlInput.value.trim();
+  if (!raw) return;
+  const resolved = resolveGitHubUrl(raw);
+  urlInput.value = resolved;
+  loadRemote(resolved);
 }
+
 $('loadurl').addEventListener('click', triggerRemoteLoad);
 urlInput.addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); triggerRemoteLoad(); }
