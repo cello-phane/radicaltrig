@@ -180,3 +180,652 @@ void main() {
   float det = a * c - b * b;
   if (det <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vPos = vec2(0.0); vCol = vec4(0.0); return; }
   float mid = 0.5 * (a + c), r = sqrt(max(0.0, mid * mid - det));   // exact eigenvalues: the shape must not be clamped
+  float l1 = mid + r, l2 = max(mid - r, 1e-4);
+  vec2 v1 = abs(b) < 1e-8 ? (a >= c ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) : normalize(vec2(b, l1 - a));
+  vec2 v2 = vec2(-v1.y, v1.x);
+  vec2 off = corner.x * 3.0 * sqrt(l1) * v1 + corner.y * 3.0 * sqrt(l2) * v2;   // 3 sigma ellipse, in pixels
+  vec2 ctr = vec2(uF * t.x / t.z, uF * t.y / t.z);
+  gl_Position = vec4((ctr.x + off.x) / (0.5 * uView.x), -(ctr.y + off.y) / (0.5 * uView.y), 0.0, 1.0);
+  vPos = corner * 3.0;
+  uint rgba = A.w;
+  vCol = vec4(float(rgba & 255u), float((rgba >> 8) & 255u), float((rgba >> 16) & 255u), float((rgba >> 24) & 255u)) / 255.0;
+  if (uAA) vCol.a *= sqrt(max((a - uDil) * (c - uDil) - b * b, 0.0) / det);   // opacity compensation for the dilation (Mip-Splatting style)
+  vCol.a *= uOpa;                                                              // global opacity multiplier (the fragment shader still caps alpha at 0.99)
+  bool palActive = uPalMode && !uFastDrag;
+  if (uSH && palActive) {                                   // SH palette: label -> shared coefficients (3 bands at most), evaluated with the 3DGS basis
+    uvec4 Cc = texelFetch(uTexC, tc, 0); int lab = int(Cc.x) & 65535;
+    vec3 dir = normalize(d); float x = dir.x, y = dir.y, z = dir.z;
+    #define PC(j) (vec3(texelFetch(uPal, palCoord(lab, (j)), 0).rgb) * uShStep)
+    vec3 sh = -0.4886025 * y * PC(0) + 0.4886025 * z * PC(1) - 0.4886025 * x * PC(2);
+    float xx = x * x, yy = y * y, zz = z * z, xy = x * y, yz = y * z, xz = x * z;
+    if (uPalNc >= 8) sh += 1.0925484 * xy * PC(3) - 1.0925484 * yz * PC(4) + 0.3153916 * (2.0 * zz - xx - yy) * PC(5) - 1.0925484 * xz * PC(6) + 0.5462742 * (xx - yy) * PC(7);
+    if (uPalNc >= 15) sh += -0.5900436 * y * (3.0 * xx - yy) * PC(8) + 2.8906114 * xy * z * PC(9) - 0.4570458 * y * (4.0 * zz - xx - yy) * PC(10)
+                          + 0.3731763 * z * (2.0 * zz - 3.0 * xx - 3.0 * yy) * PC(11) - 0.4570458 * x * (4.0 * zz - xx - yy) * PC(12)
+                          + 1.4453057 * z * (xx - yy) * PC(13) - 0.5900436 * x * (xx - 3.0 * yy) * PC(14);
+    vCol.rgb = max(vCol.rgb + sh, 0.0);
+    #undef PC
+  } else if (uSH) {                                         // optional degree-1 SH: colour += C1 * (-y s0 + z s1 - x s2), dir = splat - camera
+    uvec4 Cc = texelFetch(uTexC, tc, 0);
+    vec3 dir = normalize(d);
+    float bx = -0.4886025 * dir.y, by = 0.4886025 * dir.z, bz = -0.4886025 * dir.x;
+    ivec4 b0 = ivec4(Cc.x & 255u, (Cc.x >> 8) & 255u, (Cc.x >> 16) & 255u, Cc.x >> 24);
+    ivec4 b1 = ivec4(Cc.y & 255u, (Cc.y >> 8) & 255u, (Cc.y >> 16) & 255u, Cc.y >> 24);
+    int b8 = int(Cc.z & 255u);
+    int q[9] = int[9](b0.x, b0.y, b0.z, b0.w, b1.x, b1.y, b1.z, b1.w, b8);
+    for (int k = 0; k < 9; k++) q[k] = q[k] >= 128 ? q[k] - 256 : q[k];   // int8
+    vec3 sh = vec3(bx * float(q[0]) + by * float(q[1]) + bz * float(q[2]),
+                   bx * float(q[3]) + by * float(q[4]) + bz * float(q[5]),
+                   bx * float(q[6]) + by * float(q[7]) + bz * float(q[8])) * uShStep;
+    vCol.rgb = max(vCol.rgb + sh, 0.0);
+  }
+}`;
+const FS = `#version 300 es
+precision highp float;
+in vec2 vPos; in vec4 vCol; out vec4 o;
+void main() {
+  float d2 = dot(vPos, vPos); if (d2 > 9.0) discard;
+  float al = vCol.a * exp(-0.5 * d2); if (al < 1.0 / 255.0) discard;
+  o = vec4(vCol.rgb, min(al, 0.99));
+}`;
+
+const $ = id => document.getElementById(id);
+const canvas = $('c'), gl = canvas.getContext('webgl2', {antialias: false, alpha: false, preserveDrawingBuffer: true});
+if (!gl) { $('stats').textContent = 'WebGL2 is not available'; throw new Error('no webgl2'); }
+gl.getExtension('EXT_color_buffer_float');
+function shader(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+const prog = gl.createProgram(); gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS));
+gl.bindAttribLocation(prog, 0, 'aIdx'); gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+const U = n => gl.getUniformLocation(prog, n);
+const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+const idxBuf = gl.createBuffer();
+
+let S = null;            // loaded scene
+const tmpF = new Float32Array(1), tmpU = new Uint32Array(tmpF.buffer);
+const fbits = v => { tmpF[0] = v; return tmpU[0]; };
+
+// Sorted + deflated files (flags bit 3, see sp_sorted.h): inflate each byte column with the browser's own DecompressionStream, then rebuild an ordinary compact file
+async function inflateRaw(u8) {
+  const s = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(s).arrayBuffer());
+}
+async function expandSorted(ab) {
+  const u8 = new Uint8Array(ab);
+  if (ab.byteLength < 16 || String.fromCharCode(u8[0], u8[1], u8[2], u8[3]) !== 'SPK1' || !(u8[11] & 8)) return ab;
+  const dv = new DataView(ab), flags = u8[11], n = dv.getUint32(4, true), bn = u8[8], bp = u8[9];
+  if ((flags & ~15) || !(flags & 2) || (flags & 1) || ab.byteLength < 68) throw new Error('unknown or conflicting flags in header');
+  if (typeof DecompressionStream === 'undefined') throw new Error('this browser has no DecompressionStream, so it cannot open sorted .splatpk files; use a current Chrome, Edge, Firefox or Safari');
+  const posb = u8[16], scb = u8[17], pal = (flags & 4) === 4;
+  if ((posb !== 16 && posb !== 21) || scb < 4 || scb > 10) throw new Error('corrupt compact parameters');
+  const cb = Math.ceil((2 * bn + bp) / 8), nb = posb === 16 ? 2 : 3, h = scb > 8 ? scb - 8 : 0;
+  const pbytes = posb === 16 ? 6 : 8, sbytes = Math.ceil(3 * scb / 8), oSc = pbytes, oRgba = oSc + sbytes, oRot = oRgba + 4, rec = oRot + cb;
+  const nc = 3 * nb + 3 + (h > 0 ? 1 : 0) + 4 + cb + (pal ? 2 : 0);
+  let p = 68; const streams = [];
+  for (let c = 0; c < nc; c++) {
+    if (p + 4 > ab.byteLength) throw new Error('corrupt sorted file');
+    const l = dv.getUint32(p, true); p += 4;
+    if (l > ab.byteLength - p) throw new Error('corrupt sorted file');
+    streams.push(u8.subarray(p, p + l)); p += l;
+  }
+  let palK = 0, palNc = 0;
+  if (pal) {
+    if (p + 8 > ab.byteLength) throw new Error('corrupt sorted file');
+    palK = dv.getUint32(p, true); palNc = u8[p + 4];
+    if (palK < 1 || palK > 65536 || (palNc !== 3 && palNc !== 8 && palNc !== 15) || ab.byteLength !== p + 8 + palK * 3 * palNc) throw new Error('corrupt SH palette header');
+  } else if (p !== ab.byteLength) throw new Error('size does not match header');
+  const cols = await Promise.all(streams.map(inflateRaw));
+  for (const c of cols) if (c.length !== n) throw new Error('corrupt sorted file (column length)');
+  const endRec = 68 + n * rec, total = pal ? endRec + 8 + 2 * n + palK * 3 * palNc : endRec;
+  const out = new Uint8Array(total), odv = new DataView(out.buffer);
+  out.set(u8.subarray(0, 68)); out[11] = flags & ~8;
+  const cSc = 3 * nb, cHi = cSc + 3, cRgba = cHi + (h > 0 ? 1 : 0), cRot = cRgba + 4, cLab = cRot + cb, hm = (1 << h) - 1;
+  for (let i = 0, r = 68; i < n; i++, r += rec) {
+    if (posb === 16) { for (let a = 0; a < 3; a++) { out[r + 2 * a] = cols[2 * a][i]; out[r + 2 * a + 1] = cols[2 * a + 1][i]; } }
+    else {
+      const q0 = cols[0][i] | (cols[1][i] << 8) | (cols[2][i] << 16), q1 = cols[3][i] | (cols[4][i] << 8) | (cols[5][i] << 16), q2 = cols[6][i] | (cols[7][i] << 8) | (cols[8][i] << 16);
+      odv.setUint32(r, (q0 | (q1 << 21)) >>> 0, true); odv.setUint32(r + 4, ((q1 >>> 11) | (q2 << 10)) >>> 0, true);
+    }
+    const hi = h ? cols[cHi][i] : 0; let sv = 0;
+    for (let a = 0; a < 3; a++) sv |= (cols[cSc + a][i] | (h ? ((hi >> (h * a)) & hm) << 8 : 0)) << (a * scb);
+    for (let b = 0; b < sbytes; b++) out[r + oSc + b] = (sv >>> (8 * b)) & 255;
+    for (let k = 0; k < 4; k++) out[r + oRgba + k] = cols[cRgba + k][i];
+    for (let k = 0; k < cb; k++) out[r + oRot + k] = cols[cRot + k][i];
+  }
+  if (pal) {
+    for (let i = 0; i < n; i++) { out[endRec + 8 + 2 * i] = cols[cLab][i]; out[endRec + 9 + 2 * i] = cols[cLab + 1][i]; }
+    out.set(u8.subarray(p, p + 8), endRec); out.set(u8.subarray(p + 8), endRec + 8 + 2 * n);
+  }
+  return out.buffer;
+}
+
+function loadPK(ab, packedBytes, sorted) {
+  const dv = new DataView(ab), u8 = new Uint8Array(ab);
+  if (ab.byteLength < 16 || String.fromCharCode(u8[0], u8[1], u8[2], u8[3]) !== 'SPK1') throw new Error('not a .splatpk file');
+  const n = dv.getUint32(4, true), bn = u8[8], bp = u8[9], dang = u8[10], flags = u8[11], shStep = dv.getFloat32(12, true);
+  if ((flags & ~7) || ((flags & 5) === 5)) throw new Error('unknown or conflicting flags in header');
+  const sh1 = (flags & 1) === 1, compact = (flags & 2) === 2, pal = (flags & 4) === 4;
+  const cb = Math.ceil((2 * bn + bp) / 8);
+  // record layout, mirroring sp_layout_parse in splatpack.h
+  let posb = 32, scb = 32, pbytes = 12, sbytes = 12, dataOff = 16, lo, hi, l0, l1;
+  if (compact) {
+    if (ab.byteLength < 68) throw new Error('corrupt compact parameters');
+    posb = u8[16]; scb = u8[17];
+    if ((posb !== 16 && posb !== 21) || scb < 4 || scb > 10) throw new Error('corrupt compact parameters');
+    const f = k => dv.getFloat32(20 + 4 * k, true);
+    lo = [f(0), f(1), f(2)]; hi = [f(3), f(4), f(5)]; l0 = [f(6), f(7), f(8)]; l1 = [f(9), f(10), f(11)];
+    pbytes = posb === 16 ? 6 : 8; sbytes = Math.ceil(3 * scb / 8); dataOff = 68;
+  }
+  const oSc = pbytes, oRgba = oSc + sbytes, oRot = oRgba + 4, oSh = oRot + cb, rec = oSh + (sh1 ? 9 : 0);
+  const endRec = dataOff + n * rec; let palK = 0, palNc = 0;
+  if (pal) {   // trailer after the records: u32 K, u8 nc, 3 pad, u16 labels[n], int8 palette[K][3][nc] (see splatpack.h)
+    if (ab.byteLength < endRec + 8) throw new Error('size does not match header');
+    palK = dv.getUint32(endRec, true); palNc = u8[endRec + 4];
+    if (palK < 1 || palK > 65536 || (palNc !== 3 && palNc !== 8 && palNc !== 15)) throw new Error('corrupt SH palette header');
+    if (ab.byteLength !== endRec + 8 + 2 * n + palK * 3 * palNc) throw new Error('size does not match header');
+  } else if (ab.byteLength !== endRec) throw new Error('size does not match header');
+  const W = 2048, H = Math.max(1, Math.ceil(n / W));
+  const A = new Uint32Array(W * H * 4), B = new Uint32Array(W * H * 4), C = (sh1 || pal) ? new Uint32Array(W * H * 4) : null, pos = new Float32Array(3 * n);
+  const pm = 2 ** posb - 1, sm = 2 ** scb - 1, f32 = new Float32Array(1);
+  const r32 = v => { f32[0] = v; return f32[0]; };   // the C decoder returns float32, so round the same way
+  for (let i = 0; i < n; i++) {
+    const o = dataOff + i * rec;
+    let x, y, z, s0, s1, s2;
+    if (!compact) {
+      x = dv.getFloat32(o, true); y = dv.getFloat32(o + 4, true); z = dv.getFloat32(o + 8, true);
+      s0 = dv.getFloat32(o + 12, true); s1 = dv.getFloat32(o + 16, true); s2 = dv.getFloat32(o + 20, true);
+    } else {
+      let q0, q1, q2;
+      if (posb === 16) { q0 = dv.getUint16(o, true); q1 = dv.getUint16(o + 2, true); q2 = dv.getUint16(o + 4, true); }
+      else { const a = dv.getUint32(o, true), b = dv.getUint32(o + 4, true); q0 = a & 0x1FFFFF; q1 = (a >>> 21) | ((b & 0x3FF) << 11); q2 = b >>> 10; }
+      x = r32(lo[0] + q0 / pm * (hi[0] - lo[0])); y = r32(lo[1] + q1 / pm * (hi[1] - lo[1])); z = r32(lo[2] + q2 / pm * (hi[2] - lo[2]));
+      let sv = 0; for (let k = 0; k < sbytes; k++) sv += u8[o + oSc + k] * 2 ** (8 * k);
+      const f = a => (Math.floor(sv / 2 ** (a * scb)) % (sm + 1));
+      s0 = r32(Math.exp(l0[0] + f(0) / sm * (l1[0] - l0[0]))); s1 = r32(Math.exp(l0[1] + f(1) / sm * (l1[1] - l0[1]))); s2 = r32(Math.exp(l0[2] + f(2) / sm * (l1[2] - l0[2])));
+    }
+    pos[3 * i] = x; pos[3 * i + 1] = y; pos[3 * i + 2] = z;
+    A[4 * i] = fbits(x); A[4 * i + 1] = fbits(y); A[4 * i + 2] = fbits(z);
+    A[4 * i + 3] = (u8[o + oRgba] | (u8[o + oRgba + 1] << 8) | (u8[o + oRgba + 2] << 16) | (u8[o + oRgba + 3] << 24)) >>> 0;
+    B[4 * i] = fbits(s0); B[4 * i + 1] = fbits(s1); B[4 * i + 2] = fbits(s2);
+    let code = 0; for (let k = 0; k < cb; k++) code += u8[o + oRot + k] * 2 ** (8 * k);
+    B[4 * i + 3] = code >>> 0;
+    if (pal) C[4 * i] = u8[endRec + 8 + 2 * i] | (u8[endRec + 9 + 2 * i] << 8);
+    if (sh1) { const q = o + oSh; for (let k = 0; k < 9; k++) C[4 * i + (k >> 2)] |= u8[q + k] << (8 * (k & 3)); }
+  }
+  const mk = (unit, data) => { gl.activeTexture(gl.TEXTURE0 + unit); const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, W, H, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, data); return t; };
+  mk(0, A); mk(1, B); if (sh1 || pal) mk(2, C);
+  let palBytes = 0;
+  if (pal) {   // palette texture: 64 entries per row, palNc texels per entry, one texel = the (r, g, b) coefficient j, int8
+    const PW = 64 * palNc, PH = Math.ceil(palK / 64), tab = new Int8Array(PW * PH * 4), t0 = endRec + 8 + 2 * n, src = new Int8Array(ab, t0, palK * 3 * palNc);
+    for (let e = 0; e < palK; e++) for (let j = 0; j < palNc; j++) { const d = ((e >> 6) * PW + (e & 63) * palNc + j) * 4; for (let c = 0; c < 3; c++) tab[d + c] = src[e * 3 * palNc + c * palNc + j]; }
+    gl.activeTexture(gl.TEXTURE3); const pt = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, pt);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8I, PW, PH, 0, gl.RGBA_INTEGER, gl.BYTE, tab); palBytes = PW * PH * 4;
+  }
+  gl.uniform1i(U('uPal'), 3); gl.uniform1i(U('uPalMode'), pal ? 1 : 0); gl.uniform1i(U('uPalNc'), palNc);
+  gl.uniform1i(U('uTexA'), 0); gl.uniform1i(U('uTexB'), 1); gl.uniform1i(U('uTexC'), 2); gl.uniform1f(U('uShStep'), shStep);
+  gl.uniform1i(U('uBn'), bn); gl.uniform1i(U('uBp'), bp); gl.uniform1i(U('uDang'), dang);
+  gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf); gl.bufferData(gl.ARRAY_BUFFER, 4 * n, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribIPointer(0, 1, gl.UNSIGNED_INT, 0, 0); gl.vertexAttribDivisor(0, 1);
+  // centre and radius: per-axis median, 97th percentile distance (same convention as splatrender.c)
+  const ctr = [0, 0, 0], tmp = new Float32Array(n);
+  for (let k = 0; k < 3; k++) { for (let i = 0; i < n; i++) tmp[i] = pos[3 * i + k]; tmp.sort(); ctr[k] = tmp[Math.floor(n / 2)]; }
+  for (let i = 0; i < n; i++) tmp[i] = Math.hypot(pos[3 * i] - ctr[0], pos[3 * i + 1] - ctr[1], pos[3 * i + 2] - ctr[2]);
+  tmp.sort(); const radius = tmp[Math.floor(0.97 * (n - 1))];
+  S = {n, bn, bp, dang, cb, sh1, pal, palK, palNc, compact, posb, scb, pos, ctr, radius, depth: new Float32Array(n), idx: new Uint32Array(n), bytes: W * H * ((sh1 || pal) ? 48 : 32) + 4 * n + palBytes, packedBytes: packedBytes || ab.byteLength, sorted: !!sorted};
+  return S;
+}
+
+// zoom magnifies by scaling the focal length; the camera distance stays fixed, so perspective does not change.
+function viewFromDir(dir, fov, size, zoom) {
+  const t = radicalTan(fov * Math.PI / 360), f = 0.5 * size / t * (zoom || 1), dist = S.radius / t * 1.15;
+  const cam = [S.ctr[0] + dist * dir[0], S.ctr[1] + dist * dir[1], S.ctr[2] + dist * dir[2]], fw = [-dir[0], -dir[1], -dir[2]];
+  let up = Math.abs(fw[2]) > 0.99 ? [0, 1, 0] : [0, 0, 1];
+  const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  let rt = cr(fw, up); const l = Math.hypot(...rt); rt = rt.map(v => v / l);
+  return {cam, rt, dn: cr(fw, rt), fw, f};
+}
+function fibDir(v, K) { const zc = 1 - 2 * (v + 0.5) / K, rr = Math.sqrt(1 - zc * zc), th = v * 2.399963229728653; return [rr * radicalCosine(th), rr * radicalSine(th), zc]; }
+
+// back-to-front order. Default: 16-bit counting sort on depth (approximate). exact: full comparison sort.
+function sortSplats(V, exact) {
+  const {n, pos, depth, idx} = S; const [fx, fy, fz] = V.fw, [cx, cy, cz] = V.cam; let mn = Infinity, mx = -Infinity;
+  for (let i = 0; i < n; i++) { const d = fx * (pos[3 * i] - cx) + fy * (pos[3 * i + 1] - cy) + fz * (pos[3 * i + 2] - cz); depth[i] = d; if (d < mn) mn = d; if (d > mx) mx = d; }
+  if (exact) { for (let i = 0; i < n; i++) idx[i] = i; idx.sort((a, b) => depth[b] - depth[a]); return; }
+  const NB = 65536, cnt = new Uint32Array(NB + 1), key = new Uint16Array(n), sc = (NB - 1) / Math.max(mx - mn, 1e-20);
+  for (let i = 0; i < n; i++) { const k = NB - 1 - Math.floor((depth[i] - mn) * sc); key[i] = k; cnt[k + 1]++; }   // far first
+  for (let k = 0; k < NB; k++) cnt[k + 1] += cnt[k];
+  for (let i = 0; i < n; i++) idx[cnt[key[i]]++] = i;
+}
+
+function draw(V, W, H, fov, opts) {
+  gl.useProgram(prog); gl.bindVertexArray(vao);
+  gl.uniform3f(U('uCam'), ...V.cam); gl.uniform3f(U('uRt'), ...V.rt); gl.uniform3f(U('uDn'), ...V.dn); gl.uniform3f(U('uFw'), ...V.fw);
+  gl.uniform1f(U('uF'), V.f); gl.uniform2f(U('uView'), W, H); gl.uniform1f(U('uNear'), 0.05 * S.radius); gl.uniform1i(U('uFused'), opts.fused ? 1 : 0); gl.uniform1i(U('uSH'), (S.sh1 || S.pal) && opts.sh ? 1 : 0); gl.uniform1i(U('uAA'), opts.aa ? 1 : 0);
+  gl.uniform1f(U('uDil'), opts.dil === undefined ? 0.3 : opts.dil); gl.uniform1f(U('uOpa'), opts.opa === undefined ? 1 : opts.opa);
+  gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, S.idx);
+  gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, S.n);
+}
+
+// ---- camera. Two modes share one orientation (fw, rt, dn): orbit (camera = target - dist*fw) and free-fly (camera = cam.pos).
+// Orientation is a free trackball by default; "keep up axis" switches to a turntable (z up, elevation held short of the poles).
+// Switching modes keeps the picture the same: orbit -> fly keeps the camera where it is, fly -> orbit puts the pivot dist ahead of the camera.
+const cr3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const unit3 = a => { const l = Math.hypot(...a); return a.map(v => v / l); };
+function rot3(v, ax, th) { const c = radicalCosine(th), s = radicalSine(th), d = dot3(ax, v) * (1 - c), x = cr3(ax, v);   // Rodrigues
+  return [v[0] * c + x[0] * s + ax[0] * d, v[1] * c + x[1] * s + ax[1] * d, v[2] * c + x[2] * s + ax[2] * d]; }
+let UP = [0, -1, 0];   // the locked axis: "keep up axis" turns about this (default -Y; a menu entry or a picked ground plane replaces it)
+function upFrame() {   // e1, e2 span the plane perpendicular to UP; for UP = +Z this is (x, y), as before
+  const h = Math.abs(UP[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], k = dot3(h, UP), e1 = unit3([h[0] - k * UP[0], h[1] - k * UP[1], h[2] - k * UP[2]]);
+  return [e1, cr3(UP, e1)]; }
+function basisFromAzEl(az, el) {
+  const [e1, e2] = upFrame(), c = radicalCosine(el), sn = radicalSine(el), ca = radicalCosine(az), sa = radicalSine(az);
+  const dir = [0, 1, 2].map(i => c * ca * e1[i] + c * sa * e2[i] + sn * UP[i]), fw = [-dir[0], -dir[1], -dir[2]];
+  const rt = unit3(cr3(fw, UP)); return {fw, rt, dn: cr3(fw, rt)};
+}
+function azElFromFw(fw) {   // inverse of basisFromAzEl for the current UP
+  const [e1, e2] = upFrame(), d = [-fw[0], -fw[1], -fw[2]];
+  return [Math.atan2(dot3(d, e2), dot3(d, e1)), Math.max(-EL_MAX, Math.min(EL_MAX, Math.asin(Math.max(-1, Math.min(1, dot3(d, UP))))))]; }
+const EL_MAX = Math.PI / 2 - 0.02, TAN = d => radicalTan(d * Math.PI / 360);
+const cam = {mode: 'orbit', target: [0, 0, 0], pos: [0, 0, 0], dist: 1};
+let az = 0.6, el = 0.35, zoom = 1, fov = 45, dirty = false, B = basisFromAzEl(az, el);
+const lockBox = $('lock'), curBasis = () => lockBox.checked ? basisFromAzEl(az, el) : B;
+const orbitPos = Bs => [cam.target[0] - cam.dist * Bs.fw[0], cam.target[1] - cam.dist * Bs.fw[1], cam.target[2] - cam.dist * Bs.fw[2]];
+function viewFromBasis(Bs, fov, size, zoom) {   // the field of view spans `size` (the longer side of the canvas)
+  const f = 0.5 * size / TAN(fov) * zoom;
+  return {cam: cam.mode === 'orbit' ? orbitPos(Bs) : cam.pos, rt: Bs.rt, dn: Bs.dn, fw: Bs.fw, f};
+}
+function homeView() {
+  az = 0.6; el = 0.35; zoom = 1; B = basisFromAzEl(az, el); cam.target = S.ctr.slice(); cam.dist = S.radius / TAN(fov) * 1.15; cam.pos = orbitPos(B); dirty = true; }
+// fly -> orbit: the pivot goes on the content in the middle of the view (median depth of the splats within 20 degrees of the view axis),
+// not a fixed distance ahead, which after flying around is often empty space and makes the scene swing away on the first drag.
+function pivotDepth(Bs) {
+  const {n, pos, ctr, radius} = S, [cx, cy, cz] = cam.pos, [fx, fy, fz] = Bs.fw, step = Math.max(1, Math.floor(n / 200000)), ds = [];
+  for (let i = 0; i < n; i += step) {
+    const dx = pos[3 * i] - cx, dy = pos[3 * i + 1] - cy, dz = pos[3 * i + 2] - cz, d = dx * fx + dy * fy + dz * fz;
+    if (d > 0.05 * radius && d * d > 0.88 * (dx * dx + dy * dy + dz * dz)) ds.push(d); }
+  if (ds.length < 50) return Math.max((ctr[0] - cx) * fx + (ctr[1] - cy) * fy + (ctr[2] - cz) * fz, 0.25 * radius);   // nothing ahead: use the scene centre
+  return Float32Array.from(ds).sort()[ds.length >> 1]; }
+function setMode(m) {
+  if (m === cam.mode) return; const Bs = curBasis();
+  if (m === 'fly') cam.pos = orbitPos(Bs);
+  else { cam.dist = pivotDepth(Bs); cam.target = [cam.pos[0] + cam.dist * Bs.fw[0], cam.pos[1] + cam.dist * Bs.fw[1], cam.pos[2] + cam.dist * Bs.fw[2]]; }
+  cam.mode = m; $('cam').value = m; dirty = true; }
+lockBox.addEventListener('change', () => {
+  if (lockBox.checked) [az, el] = azElFromFw(B.fw);
+  else B = basisFromAzEl(az, el);
+  dirty = true; });
+
+// ---- choosing the locked axis: a menu of the six world axes, or "pick ground": click a point on the ground and the up axis becomes the normal
+// of a plane fitted to the splats around it (PCA, smallest eigenvector), turned to face the camera. The view direction is kept, so the picture does not jump
+// except for the roll that the new turntable axis implies.
+function setUp(u, label, forceLock) {
+  const fw = lockBox.checked ? basisFromAzEl(az, el).fw : B.fw;   // read before UP changes: az/el are only current while locked
+  UP = unit3(u);
+  if (forceLock) lockBox.checked = true;
+  if (lockBox.checked) [az, el] = azElFromFw(fw);
+  $('upv').textContent = label ? label + ' (' + UP.map(v => v.toFixed(3)).join(', ') + ')' : '';
+  dirty = true; }
+let picking = false;
+$('pickg').addEventListener('click', () => { picking = !picking; $('pickg').textContent = picking ? 'click the ground...' : 'pick ground'; canvas.style.cursor = picking ? 'crosshair' : ''; $('pickg').blur(); });
+function fitGround(px, py) {   // px, py: canvas pixel; returns a unit normal or null
+  const Bs = curBasis(), size = Math.max(canvas.width, canvas.height), f = 0.5 * size / TAN(fov) * zoom, C = viewFromBasis(Bs, fov, size, zoom).cam;
+  const sx = (px - canvas.width / 2) / f, sy = (py - canvas.height / 2) / f;
+  const ray = unit3([0, 1, 2].map(i => Bs.fw[i] + sx * Bs.rt[i] + sy * Bs.dn[i])), {n, pos, radius} = S, step = Math.max(1, Math.floor(n / 300000)), ds = [];
+  for (let i = 0; i < n; i += step) {   // splats close to the ray, in angle; the front 20% of their depths is the surface that was clicked
+    const dx = pos[3 * i] - C[0], dy = pos[3 * i + 1] - C[1], dz = pos[3 * i + 2] - C[2], d = dx * ray[0] + dy * ray[1] + dz * ray[2];
+    if (d <= 0.02 * radius) continue; const r2 = dx * dx + dy * dy + dz * dz - d * d;
+    if (r2 < 0.0009 * d * d) ds.push(d); }
+  if (ds.length < 5) return null;
+  ds.sort((a, b) => a - b); const dh = ds[Math.floor(0.2 * ds.length)], H = [0, 1, 2].map(i => C[i] + dh * ray[i]), R2 = (0.06 * radius) ** 2;
+  let m = [0, 0, 0], cnt = 0, st = Math.max(1, Math.floor(n / 400000));
+  for (let i = 0; i < n; i += st) { const x = pos[3 * i] - H[0], y = pos[3 * i + 1] - H[1], z = pos[3 * i + 2] - H[2];
+    if (x * x + y * y + z * z < R2) { m[0] += x; m[1] += y; m[2] += z; cnt++; } }
+  if (cnt < 30) return null; m = m.map(v => v / cnt);
+  const c = [0, 0, 0, 0, 0, 0];   // xx xy xz yy yz zz
+  for (let i = 0; i < n; i += st) { const x = pos[3 * i] - H[0], y = pos[3 * i + 1] - H[1], z = pos[3 * i + 2] - H[2];
+    if (x * x + y * y + z * z < R2) { const a = x - m[0], b = y - m[1], g = z - m[2]; c[0] += a * a; c[1] += a * b; c[2] += a * g; c[3] += b * b; c[4] += b * g; c[5] += g * g; } }
+  const tr = c[0] + c[3] + c[5], M = [[tr - c[0], -c[1], -c[2]], [-c[1], tr - c[3], -c[4]], [-c[2], -c[4], tr - c[5]]];   // largest eigenvector of M = smallest of the covariance
+  let v = unit3([0.57, 0.6, 0.55]); for (let k = 0; k < 60; k++) v = unit3(M.map(r => dot3(r, v)));
+  if (dot3(v, ray) > 0) v = v.map(q => -q);   // face the camera
+  return v; }
+let down = null;
+// click an axis ball in the gizmo to make it the locked up axis: first click locks +axis, a second click on the same one flips it to -axis, a third unlocks.
+// (A scene that sits upside down under +Y is then turned over with one more click.) The view direction is kept at each step.
+function gizmoClick(h) {
+  const d = lockBox.checked ? dot3(h.v, UP) : 0;
+  if (d > 0.999) setUp(h.v.map(v => -v), 'up = -' + h.n, true);
+  else if (d < -0.999) { B = basisFromAzEl(az, el); lockBox.checked = false; $('upv').textContent = ''; dirty = true; }
+  else setUp(h.v, 'up = +' + h.n, true); }
+function overGizmo(e) { const r = gizmo.getBoundingClientRect(); const x = e.clientX - r.left, y = e.clientY - r.top;
+  return gHits.filter(h => Math.hypot(h.x - x, h.y - y) < h.r + 4).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0]; }
+canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+canvas.addEventListener('pointerup', e => {
+  if (!picking || !S || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+  const r = canvas.getBoundingClientRect(), nrm = fitGround((e.clientX - r.left) * canvas.width / r.width, (e.clientY - r.top) * canvas.height / r.height);
+  picking = false; $('pickg').textContent = 'pick ground'; canvas.style.cursor = '';
+  if (!nrm) { $('upv').textContent = 'no surface found there, try again'; return; }
+  setUp(nrm, 'ground', true); });
+$('cam').addEventListener('change', () => { if (S) setMode($('cam').value); $('cam').blur(); });   // blur: a focused select would swallow W A S D and V
+$('reset').addEventListener('click', () => { if (S) homeView(); });
+
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('pointerdown', e => { try { canvas.setPointerCapture(e.pointerId); } catch (_) {} });
+canvas.addEventListener('pointermove', e => {
+  if (!S) return;
+  if (e.buttons & 2) {   // pan: the scene follows the pointer (orbit moves the pivot, fly moves the camera)
+    const Bs = curBasis(), dpr = canvas.width / canvas.clientWidth, mpp = cam.dist / (0.5 * Math.max(canvas.width, canvas.height) / TAN(fov) * zoom);
+    const mv = [0, 1, 2].map(k => (Bs.rt[k] * e.movementX + Bs.dn[k] * e.movementY) * dpr * mpp), P = cam.mode === 'orbit' ? cam.target : cam.pos;
+    for (let k = 0; k < 3; k++) P[k] -= mv[k]; dirty = true; return;
+  }
+  if (!(e.buttons & 1)) return;
+  const dAz = -e.movementX * 0.006, dEl = e.movementY * 0.006;   // the same sign serves orbit (grab the scene) and fly (turn the head)
+  if (lockBox.checked) { az += dAz; el = Math.max(-EL_MAX, Math.min(EL_MAX, el + dEl)); }
+  else {
+    const up = [-B.dn[0], -B.dn[1], -B.dn[2]];
+    let fw = rot3(B.fw, up, dAz), rt = rot3(B.rt, up, dAz);          // yaw about the camera's own up axis
+    fw = rot3(fw, rt, -dEl);                                         // pitch about the camera's right axis
+    fw = unit3(fw); rt = unit3(rt.map((v, i) => v - dot3(rt, fw) * fw[i]));   // re-orthonormalise
+    B = {fw, rt, dn: cr3(fw, rt)};
+  }
+  dirty = true; });
+let fast = false, slow = false; const keys = new Set();
+canvas.addEventListener('wheel', e => { e.preventDefault(); if (!S) return;
+  if (cam.mode === 'orbit') { zoom *= Math.exp(-e.deltaY * 0.001); zoom = Math.max(0.3, Math.min(20, zoom)); }
+  else { const Bs = curBasis(), k = -e.deltaY * 0.0005 * S.radius * +$('speed').value * (e.shiftKey ? 10 : 1) * (e.altKey ? 0.1 : 1); for (let i = 0; i < 3; i++) cam.pos[i] += Bs.fw[i] * k; }
+  dirty = true; }, {passive: false});
+addEventListener('keydown', e => {
+  fast = e.shiftKey; slow = e.altKey;
+  const t = e.target; if (e.ctrlKey || e.metaKey || (t && (t.tagName === 'SELECT' || (t.tagName === 'INPUT' && t.type === 'text')))) return;
+  if (e.code === 'KeyH') { $('hud').hidden = !$('hud').hidden; gizmo.hidden = $('hud').hidden; return; }
+  if (!S) return;
+  if (e.code === 'KeyV') { setMode(cam.mode === 'orbit' ? 'fly' : 'orbit'); return; }
+  if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(e.code)) { setMode('fly'); keys.add(e.code); e.preventDefault(); } });   // as in SuperSplat, WASD switches to fly
+addEventListener('keyup', e => { fast = e.shiftKey; slow = e.altKey; keys.delete(e.code); });
+addEventListener('blur', () => { keys.clear(); fast = slow = false; });
+
+// ---- aspect ratio of the canvas: fill the window, or letterbox to a fixed ratio ("1919x910", "2.1" or "16:9" for custom)
+const ASPECTS = {'16:9': 16 / 9, '21:9': 21 / 9, '4:3': 4 / 3, '1:1': 1};
+function applyAspect() {
+  const v = $('aspect').value; let r = ASPECTS[v] || 0;
+  if (v === 'custom') { const m = $('aspectc').value.match(/^\s*(\d+(?:\.\d+)?)\s*[x:×]\s*(\d+(?:\.\d+)?)\s*$/); r = m ? m[1] / m[2] : parseFloat($('aspectc').value) || 0; }
+  $('aspectc').hidden = v !== 'custom';
+  if (!r || !isFinite(r)) { canvas.style.width = '100vw'; canvas.style.height = '100vh'; }
+  else { const w = Math.min(innerWidth, innerHeight * r); canvas.style.width = w + 'px'; canvas.style.height = (w / r) + 'px'; }
+  dirty = true; }
+$('aspect').addEventListener('change', () => { applyAspect(); if ($('aspect').value !== 'custom') $('aspect').blur(); }); $('aspectc').addEventListener('input', applyAspect);
+
+// ---- post pass: edge-weighted unsharp mask on the finished 8-bit image. high-pass = pixel - 3x3 binomial blur;
+// with "edges only" the gain is scaled by smoothstep(0.01, 0.06, |luma of the high-pass|), so flat areas and noise are left alone.
+const PVS = `#version 300 es
+void main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+const PFS = `#version 300 es
+precision highp float; uniform sampler2D uImg; uniform float uAmt; uniform bool uEdge; out vec4 o;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy), mx = textureSize(uImg, 0) - 1; vec3 c = texelFetch(uImg, p, 0).rgb, bl = vec3(0.0);
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) bl += float((2 - abs(i)) * (2 - abs(j))) * texelFetch(uImg, clamp(p + ivec2(i, j), ivec2(0), mx), 0).rgb;
+  vec3 hp = c - bl / 16.0; float k = uAmt;
+  if (uEdge) k *= smoothstep(0.01, 0.06, abs(dot(hp, vec3(0.2126, 0.7152, 0.0722))));
+  o = vec4(clamp(c + k * hp, 0.0, 1.0), 1.0);
+}`;
+const post = gl.createProgram(); gl.attachShader(post, shader(gl.VERTEX_SHADER, PVS)); gl.attachShader(post, shader(gl.FRAGMENT_SHADER, PFS)); gl.linkProgram(post);
+if (!gl.getProgramParameter(post, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(post));
+const vaoPost = gl.createVertexArray(); let sceneFbo = null, sceneTex = null, sceneW = 0, sceneH = 0;
+function ensureScene(W, H) {
+  if (sceneFbo && sceneW === W && sceneH === H) return;
+  if (!sceneFbo) { sceneFbo = gl.createFramebuffer(); sceneTex = gl.createTexture(); }
+  gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, sceneTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sceneTex, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  sceneW = W; sceneH = H; }
+function present(V, W, H, opts) {   // to the screen: straight draw, or draw to a texture and sharpen
+  if (!(opts.sharp > 0)) { draw(V, W, H, fov, opts); return; }
+  ensureScene(W, H); gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo); draw(V, W, H, fov, opts); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.useProgram(post); gl.bindVertexArray(vaoPost); gl.disable(gl.BLEND); gl.viewport(0, 0, W, H);
+  gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, sceneTex);
+  gl.uniform1i(gl.getUniformLocation(post, 'uImg'), 7); gl.uniform1f(gl.getUniformLocation(post, 'uAmt'), opts.sharp); gl.uniform1i(gl.getUniformLocation(post, 'uEdge'), opts.edge ? 1 : 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3); }
+
+// ---- controls
+const RANGES = {fov: v => v.toFixed(0), opa: v => v.toFixed(2), dil: v => v.toFixed(2), sharp: v => v.toFixed(2), speed: v => v.toFixed(1)};
+for (const id in RANGES) { const upd = () => { $(id + 'v').textContent = RANGES[id](+$(id).value); }; $(id).addEventListener('input', () => { upd(); if (id === 'fov') fov = +$('fov').value; dirty = true; }); upd(); }
+const uiOpts = () => ({fused: $('fused').checked, sh: $('sh').checked, aa: $('aa').checked, dil: +$('dil').value, opa: +$('opa').value, sharp: +$('sharp').value, edge: $('edge').checked});
+$('defaults').addEventListener('click', () => { for (const [id, v] of [['opa', 1], ['dil', 0.3], ['sharp', 0], ['fov', 45]]) { $(id).value = v; $(id).dispatchEvent(new Event('input')); } $('aa').checked = true; $('edge').checked = true; dirty = true; });
+let last = performance.now();
+// ---- axis gizmo (top right): the world +X, +Y, +Z directions as seen from the camera, drawn on a 2D canvas. A ball further from the viewer is drawn
+// smaller and dimmer; the dot shows where the axis points. The locked up axis (if any) is outlined in white.
+const gizmo = $('gizmo'), gctx = gizmo.getContext('2d'); let gHits = [];
+function drawGizmo(Bs) {
+  const g = gctx, c = 120, R = 74; g.clearRect(0, 0, 240, 240);
+  g.beginPath(); g.arc(c, c, 104, 0, 7); g.fillStyle = 'rgba(20,22,28,0.45)'; g.fill();
+  const ax = [['X', [1, 0, 0], '#e5484d'], ['Y', [0, 1, 0], '#46c26a'], ['Z', [0, 0, 1], '#4c8dff']];
+  const it = ax.map(([n, v, col]) => ({n, col, x: dot3(v, Bs.rt), y: dot3(v, Bs.dn), z: dot3(v, Bs.fw), v})).sort((a, b) => b.z - a.z);   // far first
+  gHits = [];
+  for (const a of it) {
+    const px = c + a.x * R, py = c + a.y * R, k = 1 - 0.18 * a.z;   // a.z > 0 is away from the viewer
+    g.globalAlpha = 0.55 + 0.45 * (1 - a.z) / 2; g.strokeStyle = a.col; g.lineWidth = 5; g.beginPath(); g.moveTo(c, c); g.lineTo(px, py); g.stroke();
+    g.beginPath(); g.arc(px, py, 19 * k, 0, 7); g.fillStyle = a.col; g.fill();
+    gHits.push({v: a.v, n: a.n, x: px / 2, y: py / 2, r: 19 * k / 2});
+    if (Math.abs(dot3(a.v, UP)) > 0.999 && lockBox.checked) { g.lineWidth = 3; g.strokeStyle = '#fff'; if (dot3(a.v, UP) < 0) g.setLineDash([5, 4]); g.stroke(); g.setLineDash([]); }
+    g.globalAlpha = 1; g.fillStyle = '#fff'; g.font = 'bold 22px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(a.n, px, py + 1);
+  }
+  g.globalAlpha = 1; }
+let gdown = null;   // the gizmo is a circle that takes its own clicks (and sits above the panel); the rest of the screen still reaches the canvas
+gizmo.addEventListener('pointerdown', e => { gdown = [e.clientX, e.clientY]; });
+gizmo.addEventListener('pointerup', e => { if (!S || !gdown || Math.hypot(e.clientX - gdown[0], e.clientY - gdown[1]) > 4) return; gdown = null;
+  const h = overGizmo(e); if (h) gizmoClick(h); });
+gizmo.addEventListener('pointermove', e => { gizmo.style.cursor = S && overGizmo(e) ? 'pointer' : ''; });
+function frame() {
+  requestAnimationFrame(frame);
+  const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (S && cam.mode === 'fly' && keys.size) {   // WASD move, Q/E down/up, along the camera's own axes
+    const Bs = curBasis(), sp = S.radius * 0.5 * +$('speed').value * (fast ? 10 : 1) * (slow ? 0.1 : 1) * dt, m = [0, 0, 0];
+    const add = (v, k) => { for (let i = 0; i < 3; i++) m[i] += v[i] * k; };
+    if (keys.has('KeyW')) add(Bs.fw, 1); if (keys.has('KeyS')) add(Bs.fw, -1); if (keys.has('KeyD')) add(Bs.rt, 1); if (keys.has('KeyA')) add(Bs.rt, -1);
+    if (keys.has('KeyE')) add(Bs.dn, -1); if (keys.has('KeyQ')) add(Bs.dn, 1);
+    for (let i = 0; i < 3; i++) cam.pos[i] += m[i] * sp; dirty = true; }
+  if (!S || !dirty) return; dirty = false; drawGizmo(curBasis());
+  const dpr = Math.min(devicePixelRatio || 1, 2), W = Math.floor(canvas.clientWidth * dpr), H = Math.floor(canvas.clientHeight * dpr);
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  const V = viewFromBasis(curBasis(), fov, Math.max(W, H), zoom);
+  const t0 = performance.now(); sortSplats(V, $('exact').checked); const t1 = performance.now();
+  present(V, W, H, uiOpts()); const t2 = performance.now();
+  $('shl').hidden = !(S.sh1 || S.pal);
+  $('stats').textContent = `${S.n.toLocaleString()} splats${S.sh1 ? ' + SH1' : ''}${S.pal ? ` + SH palette (${S.palK} entries, degree ${S.palNc === 3 ? 1 : S.palNc === 8 ? 2 : 3})` : ''}${S.compact ? ` + compact (${S.posb}-bit pos, ${S.scb}-bit scale)` : ''}${S.sorted ? ' + sorted/deflated' : ''}, rotation ${S.bn}/${S.bn}/${S.bp}${S.dang ? ' dangent' : ''} (${2 * S.bn + S.bp} bits) | ${W}x${H} px | sort ${(t1 - t0).toFixed(1)} ms, draw submit ${(t2 - t1).toFixed(1)} ms (CPU side; not GPU time) | file ${(S.packedBytes / 1e6).toFixed(1)} MB, GPU ${(S.bytes / 1e6).toFixed(1)} MB`;
+}
+['fused', 'exact', 'sh', 'aa', 'edge'].forEach(id => $(id).addEventListener('change', () => dirty = true));
+
+addEventListener('resize', applyAspect);
+applyAspect(); requestAnimationFrame(frame);
+async function loadBuffer(raw) {
+  const bytes = raw instanceof ArrayBuffer
+    ? new Uint8Array(raw)
+    : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  const rawBytes = bytes.byteLength;
+  const srt = rawBytes >= 12 && (bytes[11] & 8) !== 0;
+  let ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + rawBytes);
+  if (srt) {
+    $('stats').textContent = 'inflating…';
+    ab = await expandSorted(ab);
+  }
+  loadPK(ab, rawBytes, srt);
+  homeView();
+}
+
+$('file').addEventListener('change', async e => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  try {
+    await loadBuffer(await f.arrayBuffer());
+  } catch (err) {
+    $('stats').textContent = String(err?.message || err);
+  }
+});
+
+const DEFAULT_SRC = '';
+
+function resolveGitHubUrl(rawUrl) {
+  let u;
+  try {
+    u = new URL(rawUrl.trim());
+  } catch {
+    return rawUrl.trim();
+  }
+  if (u.hostname === 'raw.githubusercontent.com') return u.toString();
+  if (u.hostname !== 'github.com' && u.hostname !== 'www.github.com') return u.toString();
+
+  const parts = u.pathname.split('/').filter(Boolean);
+  if (parts.length < 3) return u.toString();
+
+  const [owner, repo, ...rest] = parts;
+  let ref = 'refs/heads/main';
+  let fileParts = rest;
+
+  if (rest[0] === 'blob' || rest[0] === 'raw') {
+    if (rest.length < 3) return u.toString();
+    ref = `refs/heads/${rest[1]}`;
+    fileParts = rest.slice(2);
+  } else if (rest[0] === 'refs' && rest[1] === 'heads' && rest.length >= 4) {
+    ref = `${rest[0]}/${rest[1]}/${rest[2]}`;
+    fileParts = rest.slice(3);
+  }
+
+  return `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${fileParts.join('/')}`;
+}
+
+async function loadRemote(url) {
+  $('stats').textContent = 'downloading…';
+  try {
+    const resp = await fetch(url, { mode: 'cors' });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const total = resp.headers.get('content-encoding') ? 0 : (+resp.headers.get('content-length') || 0);
+    const rd = resp.body.getReader();
+    const parts = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      parts.push(value);
+      got += value.length;
+      $('stats').textContent = `downloading ${(got / 1e6).toFixed(1)}${total ? ' / ' + (total / 1e6).toFixed(1) : ''} MB`;
+    }
+    const buf = new Uint8Array(got);
+    let o = 0;
+    for (const p of parts) {
+      buf.set(p, o);
+      o += p.length;
+    }
+    parts.length = 0;
+    await loadBuffer(buf.buffer);
+  } catch (err) {
+    $('stats').textContent = `could not load ${url}: ${err?.message || err}`;
+  }
+}
+
+const DEMO_URL = 'https://raw.githubusercontent.com/cello-phane/radicaltrig/refs/heads/main/splatdemo.splatpk';
+const urlInput = $('url');
+
+function resolveGitHubUrl(rawUrl) {
+  let u;
+  try {
+    u = new URL(rawUrl.trim());
+  } catch {
+    return rawUrl.trim();
+  }
+  if (u.hostname === 'raw.githubusercontent.com') return u.toString();
+  if (u.hostname !== 'github.com' && u.hostname !== 'www.github.com') return u.toString();
+
+  const parts = u.pathname.split('/').filter(Boolean);
+  if (parts.length < 3) return u.toString();
+
+  const [owner, repo, ...rest] = parts;
+  let ref = 'refs/heads/main';
+  let fileParts = rest;
+
+  if (rest[0] === 'blob' || rest[0] === 'raw') {
+    if (rest.length < 3) return u.toString();
+    ref = `refs/heads/${rest[1]}`;
+    fileParts = rest.slice(2);
+  } else if (rest[0] === 'refs' && rest[1] === 'heads' && rest.length >= 4) {
+    ref = `${rest[0]}/${rest[1]}/${rest[2]}`;
+    fileParts = rest.slice(3);
+  }
+
+  return `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${fileParts.join('/')}`;
+}
+
+function triggerRemoteLoad() {
+  const raw = urlInput.value.trim();
+  if (!raw) return;
+  const resolved = resolveGitHubUrl(raw);
+  urlInput.value = resolved;
+  loadRemote(resolved);
+}
+
+$('loadurl').addEventListener('click', triggerRemoteLoad);
+$('loadDemourl').addEventListener('click', () => {
+  urlInput.value = DEMO_URL;
+  loadRemote(DEMO_URL);
+});
+urlInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    triggerRemoteLoad();
+  }
+});
+
+// Drag-and-drop a local .splatpk onto the page
+addEventListener('dragover', e => { e.preventDefault(); $('drop').textContent = 'drop .splatpk to load'; });
+addEventListener('dragleave', e => { if (e.target === document.documentElement || e.relatedTarget === null) $('drop').textContent = ''; });
+addEventListener('drop', async e => {
+  e.preventDefault(); $('drop').textContent = '';
+  const f = e.dataTransfer?.files?.[0];
+  if (!f) return;
+  try { await loadBuffer(await f.arrayBuffer()); }
+  catch (err) { $('stats').textContent = String(err?.message || err); }
+});
+
+// Startup load: ?src=... overrides DEFAULT_SRC
+const initialSrc = new URLSearchParams(location.search).get('src')?.trim() || DEFAULT_SRC.trim();
+if (initialSrc) {
+  urlInput.value = initialSrc;
+  loadRemote(initialSrc);
+}
+
+// test hook: render one Fibonacci view into a float framebuffer and return 8-bit RGB (rows top-down, rounded like splatrender)
+window.__sv = {
+  basis: () => JSON.parse(JSON.stringify(lockBox.checked ? basisFromAzEl(az, el) : B)),
+  loadPK: ab => { const s = loadPK(ab); return {n: s.n, bn: s.bn, bp: s.bp, dang: s.dang, compact: s.compact}; },
+  loadPKAsync: async ab => { const srt = (new Uint8Array(ab)[11] & 8) !== 0, s = loadPK(await expandSorted(ab), ab.byteLength, srt); return {n: s.n, bn: s.bn, bp: s.bp, dang: s.dang, compact: s.compact, sorted: s.sorted, bytes: s.packedBytes}; },
+  renderU8(v, K, size, o) {   // the on-screen path (incl. the sharpen pass when o.sharp > 0): default 8-bit framebuffer
+    canvas.width = size; canvas.height = size; const V = viewFromDir(fibDir(v, K), 45, size); sortSplats(V, true);
+    present(V, size, size, Object.assign({fused: true, sh: true}, o || {})); const out = new Uint8Array(size * size * 4); gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, out);
+    const px = new Uint8Array(size * size * 3);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) for (let k = 0; k < 3; k++) px[(y * size + x) * 3 + k] = out[((size - 1 - y) * size + x) * 4 + k];
+    let s = ''; for (let i = 0; i < px.length; i += 8192) s += String.fromCharCode.apply(null, px.subarray(i, i + 8192));
+    dirty = true; return {b64: btoa(s)};
+  },
+  renderView(v, K, size, exact, fused, f32, aa, dil, opa) {
+    if (f32 && !gl.getExtension('EXT_float_blend')) return {error: 'no EXT_float_blend'};
+    const fbo = gl.createFramebuffer(), tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, tex);
+    if (f32) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, size, size, 0, gl.RGBA, gl.FLOAT, null); else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, size, size, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return {error: 'framebuffer incomplete'};
+    const V = viewFromDir(fibDir(v, K), 45, size); const t0 = performance.now(); sortSplats(V, exact); const t1 = performance.now();
+    draw(V, size, size, 45, {fused, sh: true, aa: !!aa, dil, opa}); const out = new Float32Array(size * size * 4); gl.readPixels(0, 0, size, size, gl.RGBA, gl.FLOAT, out);
+    const px = new Uint8Array(size * size * 3);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) for (let k = 0; k < 3; k++) {
+      const u = out[((size - 1 - y) * size + x) * 4 + k] * 255 + 0.5; px[(y * size + x) * 3 + k] = u < 0 ? 0 : u > 255 ? 255 : Math.floor(u); }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fbo); gl.deleteTexture(tex); dirty = true;
+    let s = ''; for (let i = 0; i < px.length; i += 8192) s += String.fromCharCode.apply(null, px.subarray(i, i + 8192));
+    return {b64: btoa(s), sortMs: t1 - t0, renderer: gl.getParameter(gl.RENDERER)};
+  }
+};
+</script></body></html>
