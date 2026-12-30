@@ -14,9 +14,9 @@
 </style></head><body>
 <canvas id="c"></canvas>
 <canvas id="gizmo" width="240" height="240" style="position:fixed;top:10px;right:10px;width:120px;height:120px;pointer-events:auto;z-index:5;border-radius:50%"></canvas>
-<div id="hud"><div><input type="file" id="file" accept=".splatpk"> <input type="text" id="url" placeholder="or a URL to a .splatpk" size="26" spellcheck="false"> <button id="loadurl">load</button> <button id="reset" title="back to the starting view">reset view</button> <button id="defaults">default look</button> <span class="dim">H hides this panel</span></div>
+<div id="hud"><div><input type="file" id="file" accept=".splatpk"> <input type="text" id="url" placeholder="or a URL to a .splatpk" size="26" spellcheck="false"> <button id="loadurl" title="shift-click downloads again even if a copy is stored">load</button> <button id="loadDemourl" title="load the sample scene from the radicaltrig repository">load demo</button> <button id="reset" title="back to the starting view">reset view</button> <button id="defaults">default look</button> <span class="dim">H hides this panel</span></div>
 <div><label>camera <select id="cam"><option value="orbit">orbit</option><option value="fly">free-fly</option></select></label>
-<label><input type="checkbox" id="lock"> keep up axis (turntable)</label> <button id="pickg" title="click a point on the ground; the up axis becomes the normal of the surface around it">pick ground</button> <span class="dim" id="upv"></span>
+<label><input type="checkbox" id="lock" checked> keep up axis (turntable)</label> <button id="pickg" title="click a point on the ground; the up axis becomes the normal of the surface around it">pick ground</button> <span class="dim" id="upv"></span>
 <label>aspect <select id="aspect"><option value="fill">fill window</option><option>16:9</option><option>21:9</option><option>4:3</option><option>1:1</option><option value="custom">custom</option></select> <input id="aspectc" type="text" size="9" value="1919x910" hidden></label></div>
 <div class="sl"><label for="fov">field of view</label><input type="range" id="fov" min="15" max="100" step="1" value="45"><span><span id="fovv"></span>&deg;</span>
 <label for="opa">opacity</label><input type="range" id="opa" min="0.25" max="2" step="0.01" value="1"><span>&times;<span id="opav"></span></span>
@@ -314,16 +314,60 @@ function loadPK(ab, packedBytes, sorted) {
   return S;
 }
 
+// radicaltrig: radical (rational) sine, cosine and tangent. The angle is mapped to a quarter turn q and a fraction, warped by an 11th-order odd polynomial, and
+// normalised with one square root: sin = w / sqrt(1 - 2w + 2w^2) (per quadrant). Measured against Math.sin / Math.cos here: worst error 7e-9; tan: 6e-8 relative.
+function makeWarp11(t) {
+  const v = t - 0.5, v2 = v * v;
+  let poly = 1.8429558690126906;
+  poly = v2 * poly + 0.079951715963356818;
+  poly = v2 * poly + 0.75561600946878778;
+  poly = v2 * poly + 0.62357916420830480;
+  poly = v2 * poly + 0.63827326697947083;
+  poly = v2 * poly + 0.64594625770051587;
+  poly = v2 * poly + 0.78539828866558314;
+  return v * poly;
+}
+function radicalSine(t) {
+  const nR = ((t % (2 * Math.PI)) + (2 * Math.PI)) % (2 * Math.PI);   // normalise to [0, 2PI)
+  t = nR * (2 / Math.PI);
+  const q = Math.floor(t), lt = 0.5 + makeWarp11(t - q), denom = Math.sqrt(1 - 2 * lt + 2 * lt * lt);
+  switch (q) {
+    case 0: return lt / denom;
+    case 1: return (1 - lt) / denom;
+    case 2: return -lt / denom;
+    case 3: return -(1 - lt) / denom;
+    default: return 0;
+  }
+}
+function radicalCosine(t) {
+  const nR = ((t % (2 * Math.PI)) + (2 * Math.PI)) % (2 * Math.PI);
+  t = nR * (2 / Math.PI);
+  const q = Math.floor(t), lt = 0.5 + makeWarp11(t - q), denom = Math.sqrt(1 - 2 * lt + 2 * lt * lt);
+  switch (q) {
+    case 0: return (1 - lt) / denom;
+    case 1: return -lt / denom;
+    case 2: return -(1 - lt) / denom;
+    case 3: return lt / denom;
+    default: return 1;
+  }
+}
+function radicalTan(t) {
+  const nR = ((t % (2 * Math.PI)) + (2 * Math.PI)) % (2 * Math.PI);
+  t = nR * (2 / Math.PI);
+  const q = Math.floor(t), f = 0.5 + makeWarp11(t - q), base = f / (1 - f);
+  return (q === 1 || q === 3) ? -1 / base : base;
+}
+
 // zoom magnifies by scaling the focal length; the camera distance stays fixed, so perspective does not change.
 function viewFromDir(dir, fov, size, zoom) {
-  const t = Math.tan(fov * Math.PI / 360), f = 0.5 * size / t * (zoom || 1), dist = S.radius / t * 1.15;
+  const t = radicalTan(fov * Math.PI / 360), f = 0.5 * size / t * (zoom || 1), dist = S.radius / t * 1.15;
   const cam = [S.ctr[0] + dist * dir[0], S.ctr[1] + dist * dir[1], S.ctr[2] + dist * dir[2]], fw = [-dir[0], -dir[1], -dir[2]];
   let up = Math.abs(fw[2]) > 0.99 ? [0, 1, 0] : [0, 0, 1];
   const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   let rt = cr(fw, up); const l = Math.hypot(...rt); rt = rt.map(v => v / l);
   return {cam, rt, dn: cr(fw, rt), fw, f};
 }
-function fibDir(v, K) { const zc = 1 - 2 * (v + 0.5) / K, rr = Math.sqrt(1 - zc * zc), th = v * 2.399963229728653; return [rr * Math.cos(th), rr * Math.sin(th), zc]; }
+function fibDir(v, K) { const zc = 1 - 2 * (v + 0.5) / K, rr = Math.sqrt(1 - zc * zc), th = v * 2.399963229728653; return [rr * radicalCosine(th), rr * radicalSine(th), zc]; }
 
 // back-to-front order. Default: 16-bit counting sort on depth (approximate). exact: full comparison sort.
 function sortSplats(V, exact) {
@@ -353,21 +397,21 @@ function draw(V, W, H, fov, opts) {
 const cr3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit3 = a => { const l = Math.hypot(...a); return a.map(v => v / l); };
-function rot3(v, ax, th) { const c = Math.cos(th), s = Math.sin(th), d = dot3(ax, v) * (1 - c), x = cr3(ax, v);   // Rodrigues
+function rot3(v, ax, th) { const c = radicalCosine(th), s = radicalSine(th), d = dot3(ax, v) * (1 - c), x = cr3(ax, v);   // Rodrigues
   return [v[0] * c + x[0] * s + ax[0] * d, v[1] * c + x[1] * s + ax[1] * d, v[2] * c + x[2] * s + ax[2] * d]; }
-let UP = [0, 0, 1];   // the locked axis: "keep up axis" turns about this (default +Z; a menu entry or a picked ground plane replaces it)
-function upFrame() {   // e1, e2 span the plane perpendicular to UP; for UP = +Z this is (x, y), as before
+let UP = [0, -1, 0];   // the locked axis: "keep up axis" turns about this (default -Y, as in the scene and the JS convention; a gizmo click or a picked ground plane replaces it)
+function upFrame() {   // e1, e2 span the plane perpendicular to UP; for UP = +Z this is (x, y)
   const h = Math.abs(UP[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], k = dot3(h, UP), e1 = unit3([h[0] - k * UP[0], h[1] - k * UP[1], h[2] - k * UP[2]]);
   return [e1, cr3(UP, e1)]; }
 function basisFromAzEl(az, el) {
-  const [e1, e2] = upFrame(), c = Math.cos(el), sn = Math.sin(el), ca = Math.cos(az), sa = Math.sin(az);
+  const [e1, e2] = upFrame(), c = radicalCosine(el), sn = radicalSine(el), ca = radicalCosine(az), sa = radicalSine(az);
   const dir = [0, 1, 2].map(i => c * ca * e1[i] + c * sa * e2[i] + sn * UP[i]), fw = [-dir[0], -dir[1], -dir[2]];
   const rt = unit3(cr3(fw, UP)); return {fw, rt, dn: cr3(fw, rt)};
 }
 function azElFromFw(fw) {   // inverse of basisFromAzEl for the current UP
   const [e1, e2] = upFrame(), d = [-fw[0], -fw[1], -fw[2]];
   return [Math.atan2(dot3(d, e2), dot3(d, e1)), Math.max(-EL_MAX, Math.min(EL_MAX, Math.asin(Math.max(-1, Math.min(1, dot3(d, UP))))))]; }
-const EL_MAX = Math.PI / 2 - 0.02, TAN = d => Math.tan(d * Math.PI / 360);
+const EL_MAX = Math.PI / 2 - 0.02, TAN = d => radicalTan(d * Math.PI / 360);
 const cam = {mode: 'orbit', target: [0, 0, 0], pos: [0, 0, 0], dist: 1};
 let az = 0.6, el = 0.35, zoom = 1, fov = 45, dirty = true, B = basisFromAzEl(az, el);
 const lockBox = $('lock'), curBasis = () => lockBox.checked ? basisFromAzEl(az, el) : B;
@@ -400,6 +444,7 @@ lockBox.addEventListener('change', () => {
 // ---- choosing the locked axis: a menu of the six world axes, or "pick ground": click a point on the ground and the up axis becomes the normal
 // of a plane fitted to the splats around it (PCA, smallest eigenvector), turned to face the camera. The view direction is kept, so the picture does not jump
 // except for the roll that the new turntable axis implies.
+$('upv').textContent = 'up = -Y (0.000, -1.000, 0.000)';   // the default: the lock is ticked at load and UP starts as -Y
 function setUp(u, label, forceLock) {
   const fw = lockBox.checked ? basisFromAzEl(az, el).fw : B.fw;   // read before UP changes: az/el are only current while locked
   UP = unit3(u);
@@ -532,7 +577,7 @@ function present(V, W, H, opts) {   // to the screen: straight draw, or draw to 
 const RANGES = {fov: v => v.toFixed(0), opa: v => v.toFixed(2), dil: v => v.toFixed(2), sharp: v => v.toFixed(2), speed: v => v.toFixed(1)};
 for (const id in RANGES) { const upd = () => { $(id + 'v').textContent = RANGES[id](+$(id).value); }; $(id).addEventListener('input', () => { upd(); if (id === 'fov') fov = +$('fov').value; dirty = true; }); upd(); }
 const uiOpts = () => ({fused: $('fused').checked, sh: $('sh').checked, aa: $('aa').checked, dil: +$('dil').value, opa: +$('opa').value, sharp: +$('sharp').value, edge: $('edge').checked});
-$('defaults').addEventListener('click', () => { for (const [id, v] of [['opa', 1], ['dil', 0.3], ['sharp', 0], ['fov', 45]]) { $(id).value = v; $(id).dispatchEvent(new Event('input')); } $('aa').checked = false; $('edge').checked = true; dirty = true; });
+$('defaults').addEventListener('click', () => { for (const [id, v] of [['opa', 1], ['dil', 0.3], ['sharp', 0], ['fov', 45]]) { $(id).value = v; $(id).dispatchEvent(new Event('input')); } $('aa').checked = true; $('edge').checked = true; dirty = true; });
 let last = performance.now();
 // ---- axis gizmo (top right): the world +X, +Y, +Z directions as seen from the camera, drawn on a 2D canvas. A ball further from the viewer is drawn
 // smaller and dimmer; the dot shows where the axis points. The locked up axis (if any) is outlined in white.
@@ -573,39 +618,93 @@ function frame() {
   const t0 = performance.now(); sortSplats(V, $('exact').checked); const t1 = performance.now();
   present(V, W, H, uiOpts()); const t2 = performance.now();
   $('shl').hidden = !(S.sh1 || S.pal);
-  $('stats').textContent = `${S.n.toLocaleString()} splats${S.sh1 ? ' + SH1' : ''}${S.pal ? ` + SH palette (${S.palK} entries, degree ${S.palNc === 3 ? 1 : S.palNc === 8 ? 2 : 3})` : ''}${S.compact ? ` + compact (${S.posb}-bit pos, ${S.scb}-bit scale)` : ''}${S.sorted ? ' + sorted/deflated' : ''}, rotation ${S.bn}/${S.bn}/${S.bp}${S.dang ? ' dangent' : ''} (${2 * S.bn + S.bp} bits) | ${W}x${H} px | sort ${(t1 - t0).toFixed(1)} ms, draw submit ${(t2 - t1).toFixed(1)} ms (CPU side; not GPU time) | file ${(S.packedBytes / 1e6).toFixed(1)} MB, GPU ${(S.bytes / 1e6).toFixed(1)} MB`;
+  $('stats').textContent = `${S.n.toLocaleString()} splats${S.sh1 ? ' + SH1' : ''}${S.pal ? ` + SH palette (${S.palK} entries, degree ${S.palNc === 3 ? 1 : S.palNc === 8 ? 2 : 3})` : ''}${S.compact ? ` + compact (${S.posb}-bit pos, ${S.scb}-bit scale)` : ''}${S.sorted ? ' + sorted/deflated' : ''}, rotation ${S.bn}/${S.bn}/${S.bp}${S.dang ? ' dangent' : ''} (${2 * S.bn + S.bp} bits) | ${W}x${H} px | sort ${(t1 - t0).toFixed(1)} ms, draw submit ${(t2 - t1).toFixed(1)} ms (CPU side; not GPU time) | file ${(S.packedBytes / 1e6).toFixed(1)} MB${S.how ? ' (' + S.how + ')' : ''}, GPU ${(S.bytes / 1e6).toFixed(1)} MB`;
 }
 ['fused', 'exact', 'sh', 'aa', 'edge'].forEach(id => $(id).addEventListener('change', () => dirty = true));
-async function loadBuffer(raw) {
+async function loadBuffer(raw, how) {
   const srt = raw.byteLength >= 12 && (new Uint8Array(raw)[11] & 8) !== 0;
   if (srt) $('stats').textContent = 'inflating…';
-  const ab = await expandSorted(raw); loadPK(ab, raw.byteLength, srt); homeView();
+  const ab = await expandSorted(raw); const s = loadPK(ab, raw.byteLength, srt); s.how = how || ''; homeView();
 }
 $('file').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return;
-  try { await loadBuffer(await f.arrayBuffer()); } catch (err) { $('stats').textContent = String(err.message || err); } });
+  try { await loadBuffer(await f.arrayBuffer(), 'local file'); loadedUrl = null; } catch (err) { $('stats').textContent = String(err.message || err); } });
 // Remote loading: ?src=URL in the page address, the box in the panel, or DEFAULT_SRC below. A relative URL is read from beside the page (GitHub Pages);
 // raw.githubusercontent.com sends Access-Control-Allow-Origin: *, so a raw file URL works from any page. Leave DEFAULT_SRC empty to start with nothing loaded.
-const DEFAULT_SRC = 'https://raw.githubusercontent.com/cello-phane/radicaltrig/refs/heads/main/splatdemo.splatpk';
-async function loadRemote(url) {
+const DEFAULT_SRC = '';
+// A scene is never downloaded twice: (1) the address that is on screen is not fetched again; (2) a downloaded file is kept in the browser's Cache API under its address,
+// and later loads (another click, a reload, a new visit) send only a HEAD request (no body) to see whether the size changed, then read the stored copy.
+// If the HEAD fails (offline) the stored copy is used. Shift-click on a load button forces a fresh download. The Cache API needs https or localhost; elsewhere it is skipped.
+let loadedUrl = null, loadToken = 0;
+const SCENE_CACHE = 'splatpack-scenes-v1';
+async function fetchScene(url, force, token) {
+  let cache = null; try { if ('caches' in window) cache = await caches.open(SCENE_CACHE); } catch (e) { cache = null; }
+  if (cache && !force) {
+    let hit = null; try { hit = await cache.match(url); } catch (e) { hit = null; }
+    if (hit) {
+      let fresh = true;
+      try {
+        const h = await fetch(url, {method: 'HEAD', mode: 'cors'}), L = h.headers.get('content-length'), had = hit.headers.get('x-remote-len');
+        if (h.ok && L && had && L !== had) fresh = false;
+      } catch (e) { /* offline or HEAD refused: trust the stored copy */ }
+      if (fresh) { $('stats').textContent = 'reading the stored copy…'; return {buf: await hit.arrayBuffer(), how: 'from cache'}; }
+    }
+  }
+  const resp = await fetch(url, {mode: 'cors', cache: force ? 'reload' : 'default'});
+  if (!resp.ok) throw new Error('HTTP ' + resp.status);
+  const clen = resp.headers.get('content-length') || '', total = resp.headers.get('content-encoding') ? 0 : (+clen || 0), rd = resp.body.getReader(), parts = []; let got = 0;
+  for (;;) { const r = await rd.read(); if (r.done) break; parts.push(r.value); got += r.value.length;
+    if (token === loadToken) $('stats').textContent = `downloading ${(got / 1e6).toFixed(1)}${total ? ' / ' + (total / 1e6).toFixed(1) : ''} MB`; }
+  const buf = new Uint8Array(got); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
+  if (cache) { try { await cache.put(url, new Response(buf.buffer.slice(0), {headers: {'content-type': 'application/octet-stream', 'x-remote-len': clen}})); } catch (e) { /* quota or private mode: carry on without a stored copy */ } }
+  return {buf: buf.buffer, how: 'downloaded'};
+}
+async function loadRemote(url, force) {
+  if (!force && S && url === loadedUrl) {
+    $('stats').textContent = 'already loaded, not downloading it again (shift-click to force)'; setTimeout(() => { dirty = true; }, 1800); return; }
+  const token = ++loadToken;
   $('stats').textContent = 'downloading…';
   try {
-    const resp = await fetch(url, {mode: 'cors'});
-    if (!resp.ok) throw new Error('HTTP ' + resp.status);
-    const total = resp.headers.get('content-encoding') ? 0 : (+resp.headers.get('content-length') || 0), rd = resp.body.getReader(), parts = []; let got = 0;
-    for (;;) { const r = await rd.read(); if (r.done) break; parts.push(r.value); got += r.value.length;
-      $('stats').textContent = `downloading ${(got / 1e6).toFixed(1)}${total ? ' / ' + (total / 1e6).toFixed(1) : ''} MB`; }
-    const buf = new Uint8Array(got); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
-    await loadBuffer(buf.buffer);
-  } catch (err) { $('stats').textContent = `could not load ${url}: ${err.message || err}. The host must allow cross-origin requests (raw.githubusercontent.com does), and a relative URL does not work from a page opened from disk (file://); use a full https URL or the file chooser.`; }
+    const r = await fetchScene(url, force, token);
+    if (token !== loadToken) return;   // a newer load was started meanwhile
+    await loadBuffer(r.buf, r.how); loadedUrl = url;
+  } catch (err) { if (token === loadToken) $('stats').textContent = `could not load ${url}: ${err.message || err}. The host must allow cross-origin requests (raw.githubusercontent.com does), and a relative URL does not work from a page opened from disk (file://); use a full https URL or the file chooser.`; }
 }
-$('loadurl').addEventListener('click', () => { const u = $('url').value.trim(); if (u) loadRemote(u); });
-$('url').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') $('loadurl').click(); });
-{ const q = new URLSearchParams(location.search).get('src') || DEFAULT_SRC; if (q) { $('url').value = q; loadRemote(q); } }
+const DEMO_URL = 'https://raw.githubusercontent.com/cello-phane/radicaltrig/refs/heads/main/splatdemo.splatpk';
+const urlInput = $('url');
+// Accepts a github.com page link (/blob/<branch>/file or /raw/<branch>/file), a raw.githubusercontent.com link or any other URL (a GitHub Pages link, a relative path)
+// and returns the address to fetch. Only github.com blob/raw/refs links are rewritten; everything else is used as typed.
+function resolveGitHubUrl(rawUrl) {
+  let u;
+  try { u = new URL(rawUrl.trim()); } catch (e) { return rawUrl.trim(); }
+  if (u.hostname !== 'github.com' && u.hostname !== 'www.github.com') return u.toString();
+  const parts = u.pathname.split('/').filter(Boolean);
+  if (parts.length < 5) return u.toString();
+  const owner = parts[0], repo = parts[1], rest = parts.slice(2);
+  if (rest[0] === 'blob' || rest[0] === 'raw') {
+    const r2 = rest.slice(1), skip = r2[0] === 'refs' && r2[1] === 'heads' ? 2 : 0;   // /blob/refs/heads/main/... as well as /blob/main/...
+    if (r2.length < skip + 2) return u.toString();
+    return `https://raw.githubusercontent.com/${owner}/${repo}/refs/heads/${r2[skip]}/${r2.slice(skip + 1).join('/')}`;
+  }
+  if (rest[0] === 'refs' && rest[1] === 'heads' && rest.length >= 4) return `https://raw.githubusercontent.com/${owner}/${repo}/refs/heads/${rest[2]}/${rest.slice(3).join('/')}`;
+  return u.toString();
+}
+function triggerRemoteLoad(e) {
+  const raw = urlInput.value.trim();
+  if (!raw) return;
+  const resolved = resolveGitHubUrl(raw);
+  urlInput.value = resolved;
+  loadRemote(resolved, !!(e && e.shiftKey));
+}
+$('loadurl').addEventListener('click', triggerRemoteLoad);
+$('loadDemourl').addEventListener('click', e => { urlInput.value = DEMO_URL; loadRemote(DEMO_URL, e.shiftKey); });
+urlInput.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); triggerRemoteLoad(e); } });
+{ const q = new URLSearchParams(location.search).get('src') || DEFAULT_SRC; if (q) { const r = resolveGitHubUrl(q); urlInput.value = r; loadRemote(r); } }
 addEventListener('resize', applyAspect);
 applyAspect(); requestAnimationFrame(frame);
 
 // test hook: render one Fibonacci view into a float framebuffer and return 8-bit RGB (rows top-down, rounded like splatrender)
 window.__sv = {
+  resolveGitHubUrl,
   basis: () => JSON.parse(JSON.stringify(lockBox.checked ? basisFromAzEl(az, el) : B)),
   loadPK: ab => { const s = loadPK(ab); return {n: s.n, bn: s.bn, bp: s.bp, dang: s.dang, compact: s.compact}; },
   loadPKAsync: async ab => { const srt = (new Uint8Array(ab)[11] & 8) !== 0, s = loadPK(await expandSorted(ab), ab.byteLength, srt); return {n: s.n, bn: s.bn, bp: s.bp, dang: s.dang, compact: s.compact, sorted: s.sorted, bytes: s.packedBytes}; },
