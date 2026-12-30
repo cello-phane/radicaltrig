@@ -14,9 +14,9 @@
 </style></head><body>
 <canvas id="c"></canvas>
 <canvas id="gizmo" width="240" height="240" style="position:fixed;top:10px;right:10px;width:120px;height:120px;pointer-events:auto;z-index:5;border-radius:50%"></canvas>
-<div id="hud"><div><input type="file" id="file" accept=".splatpk"> <input type="text" id="url" placeholder="or a URL to a .splatpk(gh supported)" size="26" spellcheck="false"> <button id="loadurl">load</button> <button id="loadDemourl">load demo</button> <button id="reset" title="back to the starting view">reset view</button> <button id="defaults">default look</button> <br><span class="dim">H hides this panel</span></div>
+<div id="hud"><div><input type="file" id="file" accept=".splatpk"> <input type="text" id="url" placeholder="or a URL to a .splatpk" size="26" spellcheck="false"> <button id="loadurl">load</button> <button id="reset" title="back to the starting view">reset view</button> <button id="defaults">default look</button> <span class="dim">H hides this panel</span></div>
 <div><label>camera <select id="cam"><option value="orbit">orbit</option><option value="fly">free-fly</option></select></label>
-<label><input type="checkbox" id="lock" checked> keep up axis (turntable)</label> <button id="pickg" title="click a point on the ground; the up axis becomes the normal of the surface around it">pick ground</button> <span class="dim" id="upv"></span>
+<label><input type="checkbox" id="lock"> keep up axis (turntable)</label> <button id="pickg" title="click a point on the ground; the up axis becomes the normal of the surface around it">pick ground</button> <span class="dim" id="upv"></span>
 <label>aspect <select id="aspect"><option value="fill">fill window</option><option>16:9</option><option>21:9</option><option>4:3</option><option>1:1</option><option value="custom">custom</option></select> <input id="aspectc" type="text" size="9" value="1919x910" hidden></label></div>
 <div class="sl"><label for="fov">field of view</label><input type="range" id="fov" min="15" max="100" step="1" value="45"><span><span id="fovv"></span>&deg;</span>
 <label for="opa">opacity</label><input type="range" id="opa" min="0.25" max="2" step="0.01" value="1"><span>&times;<span id="opav"></span></span>
@@ -31,65 +31,6 @@
 <div class="dim">orbit: drag = orbit, right-drag = pan, wheel = zoom. fly: drag = look, W A S D move, Q / E down / up, Shift x10, Alt x0.1, wheel = forward / back. V switches mode.</div></div>
 <div id="drop"></div>
 <script>
-function radicalSine(t) {
-  // Normalize to [0, 2PI)
-  let nR = ((t % (2 * Math.PI)) + (2 * Math.PI)) % (2 * Math.PI);
-  t = nR * (2/Math.PI);
-  const q = Math.floor(t);
-  const lt = 0.5 + makeWarp11(t-q);
-  const denomSq = 1 - 2 * lt + 2 * lt * lt;
-  const denom = Math.sqrt(denomSq);
-
-  switch (q) {
-    case 0: return lt / denom;
-    case 1: return (1 - lt) / denom;
-    case 2: return -lt / denom;
-    case 3: return -(1 - lt) / denom;
-    default: return 0;
-  }
-}
-
-function radicalCosine(t) {
-  // Normalize to [0, 2PI)
-  let nR = ((t % (2 * Math.PI)) + (2 * Math.PI)) % (2 * Math.PI);
-  t = nR * (2/Math.PI);
-  const q = Math.floor(t);
-  const lt = 0.5 + makeWarp11(t-q);
-  const denomSq = 1 - 2 * lt + 2 * lt * lt;
-  const denom = Math.sqrt(denomSq);
-
-  switch (q) {
-    case 0: return (1 - lt) / denom;
-    case 1: return -lt / denom;
-    case 2: return -(1 - lt) / denom;
-    case 3: return lt / denom;
-    default: return 1;
-  }
-}
-
-function radicalTan(t) {
-  // Normalize to [0, 2PI)
-  let nR = ((t % (2 * Math.PI)) + (2 * Math.PI)) % (2 * Math.PI);
-  t = nR * (2/Math.PI);
-  const q = Math.floor(t);
-  const f = 0.5 + makeWarp11(t-q);
-  const base = f / (1 - f);
-  return (q === 1 || q === 3) ? -1 / base : base;
-}
-
-function makeWarp11(t) {
-    const v = t - 0.5;
-    const v2 = v * v;
-    let poly = 1.8429558690126906;
-    poly = v2 * poly + 0.079951715963356818;
-    poly = v2 * poly + 0.75561600946878778;
-    poly = v2 * poly + 0.62357916420830480;
-    poly = v2 * poly + 0.63827326697947083;
-    poly = v2 * poly + 0.64594625770051587;
-    poly = v2 * poly + 0.78539828866558314;
-    return v * poly;
-}
-
 // Decoder source, inlined from splatpack.glsl by build_viewer.py
 const SP_GLSL = `// splatpack.glsl - decoder for the splatpack rotation code (GLSL ES 3.00 / WebGL2, also valid desktop GLSL 330+).
 // Include this above your own shader. Needs highp int and highp float.
@@ -114,9 +55,8 @@ mat3 sp_axes(uint code, int bn, int bp, bool dangent) {
     float v = float(kv) / L * 2.0 - 1.0;
     float px = 0.5 * (u + v);
     float py = 0.5 * (u - v);
-    float nz = max(1.0 - abs(px) - abs(py), 0.0);
-    vec3 n = normalize(vec3(px, py, nz));
-    float a = 1.0 / max(1.0 + n.z, 1e-6);
+    vec3 n = normalize(vec3(px, py, 1.0 - abs(px) - abs(py)));
+    float a = 1.0 / (1.0 + n.z);
     vec3 t0 = vec3(1.0 - n.x * n.x * a, -n.x * n.y * a, -n.x);
     vec3 b0 = cross(n, t0);
     float c;
@@ -147,15 +87,12 @@ mat3 sp_covariance(mat3 axes, vec3 s) {
 const VS = `#version 300 es
 precision highp float; precision highp int; precision highp usampler2D; precision highp isampler2D;
 uniform usampler2D uTexA; uniform usampler2D uTexB; uniform usampler2D uTexC; uniform isampler2D uPal;
-uniform bool uSH, uAA, uPalMode, uFastDrag; uniform int uPalNc; uniform float uShStep, uDil, uOpa;
+uniform bool uSH, uAA, uPalMode; uniform int uPalNc; uniform float uShStep, uDil, uOpa;
 uniform vec3 uCam, uRt, uDn, uFw; uniform float uF; uniform vec2 uView; uniform float uNear;
 uniform int uBn, uBp; uniform bool uDang, uFused;
 in uint aIdx;
 out vec2 vPos; out vec4 vCol;
 ${SP_GLSL}
-ivec2 palCoord(int lab, int j) {
-  return ivec2((lab & 63) * uPalNc + j, lab >> 6);
-}
 void main() {
   vec2 corner = vec2(float(gl_VertexID & 1) * 2.0 - 1.0, float((gl_VertexID >> 1) & 1) * 2.0 - 1.0);
   int i = int(aIdx); ivec2 tc = ivec2(i & 2047, i >> 11);
@@ -191,11 +128,10 @@ void main() {
   vCol = vec4(float(rgba & 255u), float((rgba >> 8) & 255u), float((rgba >> 16) & 255u), float((rgba >> 24) & 255u)) / 255.0;
   if (uAA) vCol.a *= sqrt(max((a - uDil) * (c - uDil) - b * b, 0.0) / det);   // opacity compensation for the dilation (Mip-Splatting style)
   vCol.a *= uOpa;                                                              // global opacity multiplier (the fragment shader still caps alpha at 0.99)
-  bool palActive = uPalMode && !uFastDrag;
-  if (uSH && palActive) {                                   // SH palette: label -> shared coefficients (3 bands at most), evaluated with the 3DGS basis
+  if (uSH && uPalMode) {                                    // SH palette: label -> shared coefficients (3 bands at most), evaluated with the 3DGS basis
     uvec4 Cc = texelFetch(uTexC, tc, 0); int lab = int(Cc.x) & 65535;
     vec3 dir = normalize(d); float x = dir.x, y = dir.y, z = dir.z;
-    #define PC(j) (vec3(texelFetch(uPal, palCoord(lab, (j)), 0).rgb) * uShStep)
+    #define PC(j) (vec3(texelFetch(uPal, ivec2((lab & 63) * uPalNc + (j), lab >> 6), 0).rgb) * uShStep)
     vec3 sh = -0.4886025 * y * PC(0) + 0.4886025 * z * PC(1) - 0.4886025 * x * PC(2);
     float xx = x * x, yy = y * y, zz = z * z, xy = x * y, yz = y * z, xz = x * z;
     if (uPalNc >= 8) sh += 1.0925484 * xy * PC(3) - 1.0925484 * yz * PC(4) + 0.3153916 * (2.0 * zz - xx - yy) * PC(5) - 1.0925484 * xz * PC(6) + 0.5462742 * (xx - yy) * PC(7);
@@ -203,7 +139,6 @@ void main() {
                           + 0.3731763 * z * (2.0 * zz - 3.0 * xx - 3.0 * yy) * PC(11) - 0.4570458 * x * (4.0 * zz - xx - yy) * PC(12)
                           + 1.4453057 * z * (xx - yy) * PC(13) - 0.5900436 * x * (xx - 3.0 * yy) * PC(14);
     vCol.rgb = max(vCol.rgb + sh, 0.0);
-    #undef PC
   } else if (uSH) {                                         // optional degree-1 SH: colour += C1 * (-y s0 + z s1 - x s2), dir = splat - camera
     uvec4 Cc = texelFetch(uTexC, tc, 0);
     vec3 dir = normalize(d);
@@ -381,14 +316,14 @@ function loadPK(ab, packedBytes, sorted) {
 
 // zoom magnifies by scaling the focal length; the camera distance stays fixed, so perspective does not change.
 function viewFromDir(dir, fov, size, zoom) {
-  const t = radicalTan(fov * Math.PI / 360), f = 0.5 * size / t * (zoom || 1), dist = S.radius / t * 1.15;
+  const t = Math.tan(fov * Math.PI / 360), f = 0.5 * size / t * (zoom || 1), dist = S.radius / t * 1.15;
   const cam = [S.ctr[0] + dist * dir[0], S.ctr[1] + dist * dir[1], S.ctr[2] + dist * dir[2]], fw = [-dir[0], -dir[1], -dir[2]];
   let up = Math.abs(fw[2]) > 0.99 ? [0, 1, 0] : [0, 0, 1];
   const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   let rt = cr(fw, up); const l = Math.hypot(...rt); rt = rt.map(v => v / l);
   return {cam, rt, dn: cr(fw, rt), fw, f};
 }
-function fibDir(v, K) { const zc = 1 - 2 * (v + 0.5) / K, rr = Math.sqrt(1 - zc * zc), th = v * 2.399963229728653; return [rr * radicalCosine(th), rr * radicalSine(th), zc]; }
+function fibDir(v, K) { const zc = 1 - 2 * (v + 0.5) / K, rr = Math.sqrt(1 - zc * zc), th = v * 2.399963229728653; return [rr * Math.cos(th), rr * Math.sin(th), zc]; }
 
 // back-to-front order. Default: 16-bit counting sort on depth (approximate). exact: full comparison sort.
 function sortSplats(V, exact) {
@@ -418,23 +353,23 @@ function draw(V, W, H, fov, opts) {
 const cr3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit3 = a => { const l = Math.hypot(...a); return a.map(v => v / l); };
-function rot3(v, ax, th) { const c = radicalCosine(th), s = radicalSine(th), d = dot3(ax, v) * (1 - c), x = cr3(ax, v);   // Rodrigues
+function rot3(v, ax, th) { const c = Math.cos(th), s = Math.sin(th), d = dot3(ax, v) * (1 - c), x = cr3(ax, v);   // Rodrigues
   return [v[0] * c + x[0] * s + ax[0] * d, v[1] * c + x[1] * s + ax[1] * d, v[2] * c + x[2] * s + ax[2] * d]; }
-let UP = [0, -1, 0];   // the locked axis: "keep up axis" turns about this (default -Y; a menu entry or a picked ground plane replaces it)
+let UP = [0, 0, 1];   // the locked axis: "keep up axis" turns about this (default +Z; a menu entry or a picked ground plane replaces it)
 function upFrame() {   // e1, e2 span the plane perpendicular to UP; for UP = +Z this is (x, y), as before
   const h = Math.abs(UP[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], k = dot3(h, UP), e1 = unit3([h[0] - k * UP[0], h[1] - k * UP[1], h[2] - k * UP[2]]);
   return [e1, cr3(UP, e1)]; }
 function basisFromAzEl(az, el) {
-  const [e1, e2] = upFrame(), c = radicalCosine(el), sn = radicalSine(el), ca = radicalCosine(az), sa = radicalSine(az);
+  const [e1, e2] = upFrame(), c = Math.cos(el), sn = Math.sin(el), ca = Math.cos(az), sa = Math.sin(az);
   const dir = [0, 1, 2].map(i => c * ca * e1[i] + c * sa * e2[i] + sn * UP[i]), fw = [-dir[0], -dir[1], -dir[2]];
   const rt = unit3(cr3(fw, UP)); return {fw, rt, dn: cr3(fw, rt)};
 }
 function azElFromFw(fw) {   // inverse of basisFromAzEl for the current UP
   const [e1, e2] = upFrame(), d = [-fw[0], -fw[1], -fw[2]];
   return [Math.atan2(dot3(d, e2), dot3(d, e1)), Math.max(-EL_MAX, Math.min(EL_MAX, Math.asin(Math.max(-1, Math.min(1, dot3(d, UP))))))]; }
-const EL_MAX = Math.PI / 2 - 0.02, TAN = d => radicalTan(d * Math.PI / 360);
+const EL_MAX = Math.PI / 2 - 0.02, TAN = d => Math.tan(d * Math.PI / 360);
 const cam = {mode: 'orbit', target: [0, 0, 0], pos: [0, 0, 0], dist: 1};
-let az = 0.6, el = 0.35, zoom = 1, fov = 45, dirty = false, B = basisFromAzEl(az, el);
+let az = 0.6, el = 0.35, zoom = 1, fov = 45, dirty = true, B = basisFromAzEl(az, el);
 const lockBox = $('lock'), curBasis = () => lockBox.checked ? basisFromAzEl(az, el) : B;
 const orbitPos = Bs => [cam.target[0] - cam.dist * Bs.fw[0], cam.target[1] - cam.dist * Bs.fw[1], cam.target[2] - cam.dist * Bs.fw[2]];
 function viewFromBasis(Bs, fov, size, zoom) {   // the field of view spans `size` (the longer side of the canvas)
@@ -597,7 +532,7 @@ function present(V, W, H, opts) {   // to the screen: straight draw, or draw to 
 const RANGES = {fov: v => v.toFixed(0), opa: v => v.toFixed(2), dil: v => v.toFixed(2), sharp: v => v.toFixed(2), speed: v => v.toFixed(1)};
 for (const id in RANGES) { const upd = () => { $(id + 'v').textContent = RANGES[id](+$(id).value); }; $(id).addEventListener('input', () => { upd(); if (id === 'fov') fov = +$('fov').value; dirty = true; }); upd(); }
 const uiOpts = () => ({fused: $('fused').checked, sh: $('sh').checked, aa: $('aa').checked, dil: +$('dil').value, opa: +$('opa').value, sharp: +$('sharp').value, edge: $('edge').checked});
-$('defaults').addEventListener('click', () => { for (const [id, v] of [['opa', 1], ['dil', 0.3], ['sharp', 0], ['fov', 45]]) { $(id).value = v; $(id).dispatchEvent(new Event('input')); } $('aa').checked = true; $('edge').checked = true; dirty = true; });
+$('defaults').addEventListener('click', () => { for (const [id, v] of [['opa', 1], ['dil', 0.3], ['sharp', 0], ['fov', 45]]) { $(id).value = v; $(id).dispatchEvent(new Event('input')); } $('aa').checked = false; $('edge').checked = true; dirty = true; });
 let last = performance.now();
 // ---- axis gizmo (top right): the world +X, +Y, +Z directions as seen from the camera, drawn on a 2D canvas. A ball further from the viewer is drawn
 // smaller and dimmer; the dot shows where the axis points. The locked up axis (if any) is outlined in white.
@@ -641,163 +576,33 @@ function frame() {
   $('stats').textContent = `${S.n.toLocaleString()} splats${S.sh1 ? ' + SH1' : ''}${S.pal ? ` + SH palette (${S.palK} entries, degree ${S.palNc === 3 ? 1 : S.palNc === 8 ? 2 : 3})` : ''}${S.compact ? ` + compact (${S.posb}-bit pos, ${S.scb}-bit scale)` : ''}${S.sorted ? ' + sorted/deflated' : ''}, rotation ${S.bn}/${S.bn}/${S.bp}${S.dang ? ' dangent' : ''} (${2 * S.bn + S.bp} bits) | ${W}x${H} px | sort ${(t1 - t0).toFixed(1)} ms, draw submit ${(t2 - t1).toFixed(1)} ms (CPU side; not GPU time) | file ${(S.packedBytes / 1e6).toFixed(1)} MB, GPU ${(S.bytes / 1e6).toFixed(1)} MB`;
 }
 ['fused', 'exact', 'sh', 'aa', 'edge'].forEach(id => $(id).addEventListener('change', () => dirty = true));
-
-addEventListener('resize', applyAspect);
-applyAspect(); requestAnimationFrame(frame);
 async function loadBuffer(raw) {
-  const bytes = raw instanceof ArrayBuffer
-    ? new Uint8Array(raw)
-    : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
-  const rawBytes = bytes.byteLength;
-  const srt = rawBytes >= 12 && (bytes[11] & 8) !== 0;
-  let ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + rawBytes);
-  if (srt) {
-    $('stats').textContent = 'inflating…';
-    ab = await expandSorted(ab);
-  }
-  loadPK(ab, rawBytes, srt);
-  homeView();
+  const srt = raw.byteLength >= 12 && (new Uint8Array(raw)[11] & 8) !== 0;
+  if (srt) $('stats').textContent = 'inflating…';
+  const ab = await expandSorted(raw); loadPK(ab, raw.byteLength, srt); homeView();
 }
-
-$('file').addEventListener('change', async e => {
-  const f = e.target.files?.[0];
-  if (!f) return;
-  try {
-    await loadBuffer(await f.arrayBuffer());
-  } catch (err) {
-    $('stats').textContent = String(err?.message || err);
-  }
-});
-
+$('file').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return;
+  try { await loadBuffer(await f.arrayBuffer()); } catch (err) { $('stats').textContent = String(err.message || err); } });
+// Remote loading: ?src=URL in the page address, the box in the panel, or DEFAULT_SRC below. A relative URL is read from beside the page (GitHub Pages);
+// raw.githubusercontent.com sends Access-Control-Allow-Origin: *, so a raw file URL works from any page. Leave DEFAULT_SRC empty to start with nothing loaded.
 const DEFAULT_SRC = '';
-
-function resolveGitHubUrl(rawUrl) {
-  let u;
-  try {
-    u = new URL(rawUrl.trim());
-  } catch {
-    return rawUrl.trim();
-  }
-  if (u.hostname === 'raw.githubusercontent.com') return u.toString();
-  if (u.hostname !== 'github.com' && u.hostname !== 'www.github.com') return u.toString();
-
-  const parts = u.pathname.split('/').filter(Boolean);
-  if (parts.length < 3) return u.toString();
-
-  const [owner, repo, ...rest] = parts;
-  let ref = 'refs/heads/main';
-  let fileParts = rest;
-
-  if (rest[0] === 'blob' || rest[0] === 'raw') {
-    if (rest.length < 3) return u.toString();
-    ref = `refs/heads/${rest[1]}`;
-    fileParts = rest.slice(2);
-  } else if (rest[0] === 'refs' && rest[1] === 'heads' && rest.length >= 4) {
-    ref = `${rest[0]}/${rest[1]}/${rest[2]}`;
-    fileParts = rest.slice(3);
-  }
-
-  return `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${fileParts.join('/')}`;
-}
-
 async function loadRemote(url) {
   $('stats').textContent = 'downloading…';
   try {
-    const resp = await fetch(url, { mode: 'cors' });
+    const resp = await fetch(url, {mode: 'cors'});
     if (!resp.ok) throw new Error('HTTP ' + resp.status);
-    const total = resp.headers.get('content-encoding') ? 0 : (+resp.headers.get('content-length') || 0);
-    const rd = resp.body.getReader();
-    const parts = [];
-    let got = 0;
-    for (;;) {
-      const { done, value } = await rd.read();
-      if (done) break;
-      parts.push(value);
-      got += value.length;
-      $('stats').textContent = `downloading ${(got / 1e6).toFixed(1)}${total ? ' / ' + (total / 1e6).toFixed(1) : ''} MB`;
-    }
-    const buf = new Uint8Array(got);
-    let o = 0;
-    for (const p of parts) {
-      buf.set(p, o);
-      o += p.length;
-    }
-    parts.length = 0;
+    const total = resp.headers.get('content-encoding') ? 0 : (+resp.headers.get('content-length') || 0), rd = resp.body.getReader(), parts = []; let got = 0;
+    for (;;) { const r = await rd.read(); if (r.done) break; parts.push(r.value); got += r.value.length;
+      $('stats').textContent = `downloading ${(got / 1e6).toFixed(1)}${total ? ' / ' + (total / 1e6).toFixed(1) : ''} MB`; }
+    const buf = new Uint8Array(got); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
     await loadBuffer(buf.buffer);
-  } catch (err) {
-    $('stats').textContent = `could not load ${url}: ${err?.message || err}`;
-  }
+  } catch (err) { $('stats').textContent = `could not load ${url}: ${err.message || err}. The host must allow cross-origin requests (raw.githubusercontent.com does), and a relative URL does not work from a page opened from disk (file://); use a full https URL or the file chooser.`; }
 }
-
-const DEMO_URL = 'https://raw.githubusercontent.com/cello-phane/radicaltrig/refs/heads/main/splatdemo.splatpk';
-const urlInput = $('url');
-
-function resolveGitHubUrl(rawUrl) {
-  let u;
-  try {
-    u = new URL(rawUrl.trim());
-  } catch {
-    return rawUrl.trim();
-  }
-  if (u.hostname === 'raw.githubusercontent.com') return u.toString();
-  if (u.hostname !== 'github.com' && u.hostname !== 'www.github.com') return u.toString();
-
-  const parts = u.pathname.split('/').filter(Boolean);
-  if (parts.length < 3) return u.toString();
-
-  const [owner, repo, ...rest] = parts;
-  let ref = 'refs/heads/main';
-  let fileParts = rest;
-
-  if (rest[0] === 'blob' || rest[0] === 'raw') {
-    if (rest.length < 3) return u.toString();
-    ref = `refs/heads/${rest[1]}`;
-    fileParts = rest.slice(2);
-  } else if (rest[0] === 'refs' && rest[1] === 'heads' && rest.length >= 4) {
-    ref = `${rest[0]}/${rest[1]}/${rest[2]}`;
-    fileParts = rest.slice(3);
-  }
-
-  return `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${fileParts.join('/')}`;
-}
-
-function triggerRemoteLoad() {
-  const raw = urlInput.value.trim();
-  if (!raw) return;
-  const resolved = resolveGitHubUrl(raw);
-  urlInput.value = resolved;
-  loadRemote(resolved);
-}
-
-$('loadurl').addEventListener('click', triggerRemoteLoad);
-$('loadDemourl').addEventListener('click', () => {
-  urlInput.value = DEMO_URL;
-  loadRemote(DEMO_URL);
-});
-urlInput.addEventListener('keydown', e => {
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    triggerRemoteLoad();
-  }
-});
-
-// Drag-and-drop a local .splatpk onto the page
-addEventListener('dragover', e => { e.preventDefault(); $('drop').textContent = 'drop .splatpk to load'; });
-addEventListener('dragleave', e => { if (e.target === document.documentElement || e.relatedTarget === null) $('drop').textContent = ''; });
-addEventListener('drop', async e => {
-  e.preventDefault(); $('drop').textContent = '';
-  const f = e.dataTransfer?.files?.[0];
-  if (!f) return;
-  try { await loadBuffer(await f.arrayBuffer()); }
-  catch (err) { $('stats').textContent = String(err?.message || err); }
-});
-
-// Startup load: ?src=... overrides DEFAULT_SRC
-const initialSrc = new URLSearchParams(location.search).get('src')?.trim() || DEFAULT_SRC.trim();
-if (initialSrc) {
-  urlInput.value = initialSrc;
-  loadRemote(initialSrc);
-}
+$('loadurl').addEventListener('click', () => { const u = $('url').value.trim(); if (u) loadRemote(u); });
+$('url').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') $('loadurl').click(); });
+{ const q = new URLSearchParams(location.search).get('src') || DEFAULT_SRC; if (q) { $('url').value = q; loadRemote(q); } }
+addEventListener('resize', applyAspect);
+applyAspect(); requestAnimationFrame(frame);
 
 // test hook: render one Fibonacci view into a float framebuffer and return 8-bit RGB (rows top-down, rounded like splatrender)
 window.__sv = {
