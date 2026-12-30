@@ -14,7 +14,7 @@
 </style></head><body>
 <canvas id="c"></canvas>
 <canvas id="gizmo" width="240" height="240" style="position:fixed;top:10px;right:10px;width:120px;height:120px;pointer-events:auto;z-index:5;border-radius:50%"></canvas>
-<div id="hud"><div><input type="file" id="file" accept=".splatpk"> <input type="text" id="url" placeholder="or a URL to a .splatpk" size="26" spellcheck="false"> <button id="loadurl">load</button>  <button id="reset" title="back to the starting view">reset view</button> <button id="defaults">default look</button> <span class="dim">H hides this panel</span></div>
+<div id="hud"><div><input type="file" id="file" accept=".splatpk"> <input type="text" id="url" placeholder="https://github.com/cello-phane/radicaltrig/splatdemo.splatpk" size="26" spellcheck="false"> <button id="loadurl">load</button>  <button id="reset" title="back to the starting view">reset view</button> <button id="defaults">default look</button> <span class="dim">H hides this panel</span></div>
 <div><label>camera <select id="cam"><option value="orbit">orbit</option><option value="fly">free-fly</option></select></label>
 <label><input type="checkbox" id="lock" checked> keep up axis (turntable)</label> <button id="pickg" title="click a point on the ground; the up axis becomes the normal of the surface around it">pick ground</button> <span class="dim" id="upv"></span>
 <label>aspect <select id="aspect"><option value="fill">fill window</option><option>16:9</option><option>21:9</option><option>4:3</option><option>1:1</option><option value="custom">custom</option></select> <input id="aspectc" type="text" size="9" value="1919x910" hidden></label></div>
