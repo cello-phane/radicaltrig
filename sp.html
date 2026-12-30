@@ -585,7 +585,7 @@ $('file').addEventListener('change', async e => { const f = e.target.files[0]; i
   try { await loadBuffer(await f.arrayBuffer()); } catch (err) { $('stats').textContent = String(err.message || err); } });
 // Remote loading: ?src=URL in the page address, the box in the panel, or DEFAULT_SRC below. A relative URL is read from beside the page (GitHub Pages);
 // raw.githubusercontent.com sends Access-Control-Allow-Origin: *, so a raw file URL works from any page. Leave DEFAULT_SRC empty to start with nothing loaded.
-const DEFAULT_SRC = '';
+const DEFAULT_SRC = 'https://raw.githubusercontent.com/cello-phane/radicaltrig/refs/heads/main/splatdemo.splatpk';
 async function loadRemote(url) {
   $('stats').textContent = 'downloading…';
   try {
