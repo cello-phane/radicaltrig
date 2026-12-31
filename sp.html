@@ -612,7 +612,7 @@ $('lod').addEventListener('change', () => { $('lod').blur();
 function detailStride() { const v = $('lod').value; return v === 'auto' ? (COARSE ? 4 : 1) : +v; }
 function renderScale() { const v = $('rscale').value; return v === 'auto' ? (COARSE ? 0.5 : 1) : +v; }
 $('rscale').addEventListener('change', () => { dirty = true; $('rscale').blur(); });
-function setPanel(show) { $('hud').hidden = !show; gizmo.hidden = !show; const b = $('hudbtn'); b.textContent = show ? '\u{1F6E0} hide' : '\u{1F6E0} show'; b.setAttribute('aria-expanded', show); dirty = true; }
+function setPanel(show) { $('hud').hidden = !show; const b = $('hudbtn'); b.textContent = show ? '\u{1F6E0} hide' : '\u{1F6E0} show'; b.setAttribute('aria-expanded', show); dirty = true; }
 $('hudbtn').addEventListener('click', () => { setPanel($('hud').hidden); $('hudbtn').blur(); });
 let last = performance.now();
 // ---- axis gizmo (top right): the world +X, +Y, +Z directions as seen from the camera, drawn on a 2D canvas. A ball further from the viewer is drawn
