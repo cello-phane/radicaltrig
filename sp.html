@@ -4,7 +4,8 @@
 <style>
   html,body{margin:0;height:100%;background:#111;color:#ddd;font:13px/1.4 system-ui,sans-serif;overflow:hidden;display:flex;align-items:center;justify-content:center}
   canvas{display:block;width:100vw;height:100vh;touch-action:none}
-  #hud{position:fixed;left:12px;top:10px;padding:8px 10px;background:rgba(0,0,0,.55);border-radius:6px;font:12px/1.5 ui-monospace,monospace;max-width:min(calc(100vw - 160px),820px)}
+  #hudbtn{position:fixed;left:12px;top:10px;z-index:20;font:12px/1 ui-monospace,monospace;padding:8px 10px;background:rgba(0,0,0,.7);color:#ddd;border:1px solid #666;border-radius:6px;cursor:pointer;touch-action:manipulation}
+  #hud{position:fixed;left:12px;top:48px;max-height:calc(100vh - 60px);overflow:auto;padding:8px 10px;background:rgba(0,0,0,.55);border-radius:6px;font:12px/1.5 ui-monospace,monospace;max-width:min(calc(100vw - 160px),820px)}
   #hud label{margin-right:10px;white-space:nowrap}
   #hud .sl{display:grid;grid-template-columns:max-content 160px 6em;justify-content:start;gap:1px 8px;align-items:center;margin:3px 0}
   #hud .dim{color:#999;font-size:11px}
@@ -14,10 +15,11 @@
 </style></head><body>
 <canvas id="c"></canvas>
 <canvas id="gizmo" width="240" height="240" style="position:fixed;top:10px;right:10px;width:120px;height:120px;pointer-events:auto;z-index:5;border-radius:50%"></canvas>
+<button id="hudbtn" title="show or hide the control panel (key H)" aria-expanded="true">hide panel</button>
 <div id="hud"><div><input type="file" id="file" accept=".splatpk"> <input type="text" id="url" placeholder="or a URL to a .splatpk" size="26" spellcheck="false"> <button id="loadurl" title="shift-click downloads again even if a copy is stored">load</button> <button id="loadDemourl" title="load the sample scene from the radicaltrig repository">load demo</button> <button id="reset" title="camera angle, zoom, target and field of view back to the start; locks are not touched">reset camera</button> <button id="defaults" title="opacity, blur, sharpen, AA and edge settings back to their defaults; camera and locks are not touched">reset render</button> <button id="resetlocks" title="up axis back to -Y, turntable on, tilt free; the view direction is kept">reset locks</button> <span class="dim">H hides this panel</span></div>
 <div><label>camera <select id="cam"><option value="orbit">orbit</option><option value="fly">free-fly</option></select></label>
 <label><input type="checkbox" id="lock" checked> keep up axis (turntable)</label> <label title="with the up axis kept, vertical drag no longer tilts: the scene only swivels about the up axis"><input type="checkbox" id="freezet"> freeze tilt (swivel only)</label> <span class="dim" id="upv"></span>
-<label title="draw at a fraction of the screen resolution and let the browser scale it up: the main speed-up on phones">render scale <select id="rscale"><option value="auto">auto</option><option value="1">1x</option><option value="0.75">3/4</option><option value="0.5">1/2</option><option value="0.35">1/3</option></select></label> <label>aspect <select id="aspect"><option value="fill">fill window</option><option>16:9</option><option>21:9</option><option>4:3</option><option>1:1</option><option value="custom">custom</option></select> <input id="aspectc" type="text" size="9" value="1919x910" hidden></label></div>
+<label title="keep every Nth splat when a scene loads: less memory, faster sort, thinner look. auto = 1/4 on a touch screen, full on a desktop. Changing it reloads the scene (from the stored copy, no new download).">detail <select id="lod"><option value="auto">auto</option><option value="1">full</option><option value="2">1/2</option><option value="4">1/4</option><option value="8">1/8</option><option value="16">1/16</option></select></label> <label title="draw at a fraction of the screen resolution and let the browser scale it up: the main speed-up on phones">render scale <select id="rscale"><option value="auto">auto</option><option value="1">1x</option><option value="0.75">3/4</option><option value="0.5">1/2</option><option value="0.35">1/3</option></select></label> <label>aspect <select id="aspect"><option value="fill">fill window</option><option>16:9</option><option>21:9</option><option>4:3</option><option>1:1</option><option value="custom">custom</option></select> <input id="aspectc" type="text" size="9" value="1919x910" hidden></label></div>
 <div class="sl"><label for="fov">field of view</label><input type="range" id="fov" min="15" max="100" step="1" value="45"><span><span id="fovv"></span>&deg;</span>
 <label for="opa">opacity</label><input type="range" id="opa" min="0.25" max="2" step="0.01" value="1"><span>&times;<span id="opav"></span></span>
 <label for="dil">blur (dilation)</label><input type="range" id="dil" min="0" max="1" step="0.01" value="0.3"><span><span id="dilv"></span> px&sup2;</span>
@@ -170,6 +172,7 @@ addEventListener('unhandledrejection', e => { const s = $('stats'); if (s) s.tex
 const canvas = $('c'), gl = canvas.getContext('webgl2', {antialias: false, alpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance'});   // no preserveDrawingBuffer: on a tile-based phone GPU it forces a copy of every frame
 if (!gl) { $('stats').textContent = 'WebGL2 is not available'; throw new Error('no webgl2'); }
 gl.getExtension('EXT_color_buffer_float');
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); $('stats').textContent = 'error: the GPU ran out of memory and dropped the WebGL context. Lower the detail (mobile detail select) or reload.'; setPanel(true); });
 { const dbg = gl.getExtension('WEBGL_debug_renderer_info'), name = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
   $('gpuinfo').textContent = `${name} | max texture ${gl.getParameter(gl.MAX_TEXTURE_SIZE)} | pixel ratio ${(devicePixelRatio || 1).toFixed(2)}`; }
 function shader(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -240,10 +243,11 @@ async function expandSorted(ab) {
   return out.buffer;
 }
 
-function loadPK(ab, packedBytes, sorted) {
+function loadPK(ab, packedBytes, sorted, stride) {
+  stride = stride || detailStride();
   const dv = new DataView(ab), u8 = new Uint8Array(ab);
   if (ab.byteLength < 16 || String.fromCharCode(u8[0], u8[1], u8[2], u8[3]) !== 'SPK1') throw new Error('not a .splatpk file');
-  const n = dv.getUint32(4, true), bn = u8[8], bp = u8[9], dang = u8[10], flags = u8[11], shStep = dv.getFloat32(12, true);
+  const nAll = dv.getUint32(4, true), bn = u8[8], bp = u8[9], dang = u8[10], flags = u8[11], shStep = dv.getFloat32(12, true);
   if ((flags & ~7) || ((flags & 5) === 5)) throw new Error('unknown or conflicting flags in header');
   const sh1 = (flags & 1) === 1, compact = (flags & 2) === 2, pal = (flags & 4) === 4;
   const cb = Math.ceil((2 * bn + bp) / 8);
@@ -258,19 +262,21 @@ function loadPK(ab, packedBytes, sorted) {
     pbytes = posb === 16 ? 6 : 8; sbytes = Math.ceil(3 * scb / 8); dataOff = 68;
   }
   const oSc = pbytes, oRgba = oSc + sbytes, oRot = oRgba + 4, oSh = oRot + cb, rec = oSh + (sh1 ? 9 : 0);
-  const endRec = dataOff + n * rec; let palK = 0, palNc = 0;
+  const endRec = dataOff + nAll * rec; let palK = 0, palNc = 0;
   if (pal) {   // trailer after the records: u32 K, u8 nc, 3 pad, u16 labels[n], int8 palette[K][3][nc] (see splatpack.h)
     if (ab.byteLength < endRec + 8) throw new Error('size does not match header');
     palK = dv.getUint32(endRec, true); palNc = u8[endRec + 4];
     if (palK < 1 || palK > 65536 || (palNc !== 3 && palNc !== 8 && palNc !== 15)) throw new Error('corrupt SH palette header');
-    if (ab.byteLength !== endRec + 8 + 2 * n + palK * 3 * palNc) throw new Error('size does not match header');
+    if (ab.byteLength !== endRec + 8 + 2 * nAll + palK * 3 * palNc) throw new Error('size does not match header');
   } else if (ab.byteLength !== endRec) throw new Error('size does not match header');
+  // detail: keep every stride-th splat (the file is Morton sorted, so this thins the scene evenly) and grow the survivors by sqrt(stride) so surfaces stay covered
+  const n = Math.ceil(nAll / stride), grow = Math.sqrt(stride);
   const W = 2048, H = Math.max(1, Math.ceil(n / W));
   const A = new Uint32Array(W * H * 4), B = new Uint32Array(W * H * 4), C = (sh1 || pal) ? new Uint32Array(W * H * 4) : null, pos = new Float32Array(3 * n);
   const pm = 2 ** posb - 1, sm = 2 ** scb - 1, f32 = new Float32Array(1);
   const r32 = v => { f32[0] = v; return f32[0]; };   // the C decoder returns float32, so round the same way
   for (let i = 0; i < n; i++) {
-    const o = dataOff + i * rec;
+    const j = i * stride, o = dataOff + j * rec;
     let x, y, z, s0, s1, s2;
     if (!compact) {
       x = dv.getFloat32(o, true); y = dv.getFloat32(o + 4, true); z = dv.getFloat32(o + 8, true);
@@ -287,10 +293,10 @@ function loadPK(ab, packedBytes, sorted) {
     pos[3 * i] = x; pos[3 * i + 1] = y; pos[3 * i + 2] = z;
     A[4 * i] = fbits(x); A[4 * i + 1] = fbits(y); A[4 * i + 2] = fbits(z);
     A[4 * i + 3] = (u8[o + oRgba] | (u8[o + oRgba + 1] << 8) | (u8[o + oRgba + 2] << 16) | (u8[o + oRgba + 3] << 24)) >>> 0;
-    B[4 * i] = fbits(s0); B[4 * i + 1] = fbits(s1); B[4 * i + 2] = fbits(s2);
+    B[4 * i] = fbits(s0 * grow); B[4 * i + 1] = fbits(s1 * grow); B[4 * i + 2] = fbits(s2 * grow);
     let code = 0; for (let k = 0; k < cb; k++) code += u8[o + oRot + k] * 2 ** (8 * k);
     B[4 * i + 3] = code >>> 0;
-    if (pal) C[4 * i] = u8[endRec + 8 + 2 * i] | (u8[endRec + 9 + 2 * i] << 8);
+    if (pal) C[4 * i] = u8[endRec + 8 + 2 * j] | (u8[endRec + 9 + 2 * j] << 8);
     if (sh1) { const q = o + oSh; for (let k = 0; k < 9; k++) C[4 * i + (k >> 2)] |= u8[q + k] << (8 * (k & 3)); }
   }
   const mk = (unit, data) => { gl.activeTexture(gl.TEXTURE0 + unit); const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -299,7 +305,7 @@ function loadPK(ab, packedBytes, sorted) {
   mk(0, A); mk(1, B); if (sh1 || pal) mk(2, C);
   let palBytes = 0;
   if (pal) {   // palette texture: 64 entries per row, palNc texels per entry, one texel = the (r, g, b) coefficient j, int8
-    const PW = 64 * palNc, PH = Math.ceil(palK / 64), tab = new Int8Array(PW * PH * 4), t0 = endRec + 8 + 2 * n, src = new Int8Array(ab, t0, palK * 3 * palNc);
+    const PW = 64 * palNc, PH = Math.ceil(palK / 64), tab = new Int8Array(PW * PH * 4), t0 = endRec + 8 + 2 * nAll, src = new Int8Array(ab, t0, palK * 3 * palNc);
     for (let e = 0; e < palK; e++) for (let j = 0; j < palNc; j++) { const d = ((e >> 6) * PW + (e & 63) * palNc + j) * 4; for (let c = 0; c < 3; c++) tab[d + c] = src[e * 3 * palNc + c * palNc + j]; }
     gl.activeTexture(gl.TEXTURE3); const pt = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, pt);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -315,7 +321,7 @@ function loadPK(ab, packedBytes, sorted) {
   for (let k = 0; k < 3; k++) { for (let i = 0; i < n; i++) tmp[i] = pos[3 * i + k]; tmp.sort(); ctr[k] = tmp[Math.floor(n / 2)]; }
   for (let i = 0; i < n; i++) tmp[i] = Math.hypot(pos[3 * i] - ctr[0], pos[3 * i + 1] - ctr[1], pos[3 * i + 2] - ctr[2]);
   tmp.sort(); const radius = tmp[Math.floor(0.97 * (n - 1))];
-  S = {n, bn, bp, dang, cb, sh1, pal, palK, palNc, compact, posb, scb, pos, ctr, radius, depth: new Float32Array(n), idx: new Uint32Array(n), bytes: W * H * ((sh1 || pal) ? 48 : 32) + 4 * n + palBytes, packedBytes: packedBytes || ab.byteLength, sorted: !!sorted};
+  S = {n, nAll, stride, bn, bp, dang, cb, sh1, pal, palK, palNc, compact, posb, scb, pos, ctr, radius, depth: new Float32Array(n), idx: new Uint32Array(n), bytes: W * H * ((sh1 || pal) ? 48 : 32) + 4 * n + palBytes, packedBytes: packedBytes || ab.byteLength, sorted: !!sorted};
   return S;
 }
 
@@ -499,7 +505,7 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); if (!S) return;
 addEventListener('keydown', e => {
   fast = e.shiftKey; slow = e.altKey;
   const t = e.target; if (e.ctrlKey || e.metaKey || (t && (t.tagName === 'SELECT' || (t.tagName === 'INPUT' && t.type === 'text')))) return;
-  if (e.code === 'KeyH') { $('hud').hidden = !$('hud').hidden; gizmo.hidden = $('hud').hidden; return; }
+  if (e.code === 'KeyH') { setPanel($('hud').hidden); return; }
   if (!S) return;
   if (e.code === 'KeyV') { setMode(cam.mode === 'orbit' ? 'fly' : 'orbit'); return; }
   if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(e.code)) { setMode('fly'); keys.add(e.code); e.preventDefault(); } });   // as in SuperSplat, WASD switches to fly
@@ -555,9 +561,17 @@ for (const id in RANGES) { const upd = () => { $(id + 'v').textContent = RANGES[
 const uiOpts = () => ({fused: $('fused').checked, sh: $('sh').checked, aa: $('aa').checked, dil: +$('dil').value, opa: +$('opa').value, sharp: +$('sharp').value, edge: $('edge').checked});
 $('defaults').addEventListener('click', () => { for (const [id, v] of [['opa', 1], ['dil', 0.3], ['sharp', 0]]) { $(id).value = v; $(id).dispatchEvent(new Event('input')); } $('aa').checked = true; $('edge').checked = true; dirty = true; });
 // render scale: auto = full resolution with a mouse, half resolution on a touch screen (the pixel count and the blending behind it dominate the cost on a phone GPU)
-const COARSE = matchMedia('(pointer: coarse)').matches;
+const COARSE = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+if (COARSE) $('sh').checked = false;   // phones: no view-dependent colour by default (still switchable)
+$('lod').addEventListener('change', () => { $('lod').blur();
+  if (!S) return;
+  if (loadedUrl) { const u = loadedUrl; loadedUrl = null; loadRemote(u, false); }
+  else $('stats').textContent = 'detail applies when a scene loads: choose the file again to use it'; });
+function detailStride() { const v = $('lod').value; return v === 'auto' ? (COARSE ? 4 : 1) : +v; }
 function renderScale() { const v = $('rscale').value; return v === 'auto' ? (COARSE ? 0.5 : 1) : +v; }
 $('rscale').addEventListener('change', () => { dirty = true; $('rscale').blur(); });
+function setPanel(show) { $('hud').hidden = !show; gizmo.hidden = !show; const b = $('hudbtn'); b.textContent = show ? 'hide panel' : 'show panel'; b.setAttribute('aria-expanded', show); dirty = true; }
+$('hudbtn').addEventListener('click', () => { setPanel($('hud').hidden); $('hudbtn').blur(); });
 let last = performance.now();
 // ---- axis gizmo (top right): the world +X, +Y, +Z directions as seen from the camera, drawn on a 2D canvas. A ball further from the viewer is drawn
 // smaller and dimmer; the dot shows where the axis points. The locked up axis (if any) is outlined in white.
@@ -598,7 +612,7 @@ function frame() {
   const t0 = performance.now(); sortSplats(V, $('exact').checked); const t1 = performance.now();
   present(V, W, H, uiOpts()); const t2 = performance.now();
   $('shl').hidden = !(S.sh1 || S.pal);
-  $('stats').textContent = `${S.n.toLocaleString()} splats${S.sh1 ? ' + SH1' : ''}${S.pal ? ` + SH palette (${S.palK} entries, degree ${S.palNc === 3 ? 1 : S.palNc === 8 ? 2 : 3})` : ''}${S.compact ? ` + compact (${S.posb}-bit pos, ${S.scb}-bit scale)` : ''}${S.sorted ? ' + sorted/deflated' : ''}, rotation ${S.bn}/${S.bn}/${S.bp}${S.dang ? ' dangent' : ''} (${2 * S.bn + S.bp} bits) | ${W}x${H} px | sort ${(t1 - t0).toFixed(1)} ms, draw submit ${(t2 - t1).toFixed(1)} ms (CPU side; not GPU time) | file ${(S.packedBytes / 1e6).toFixed(1)} MB${S.how ? ' (' + S.how + ')' : ''}, GPU ${(S.bytes / 1e6).toFixed(1)} MB`;
+  $('stats').textContent = `${S.n.toLocaleString()} splats${S.stride > 1 ? ` (1 of every ${S.stride} of ${S.nAll.toLocaleString()}; detail select)` : ''}${S.sh1 ? ' + SH1' : ''}${S.pal ? ` + SH palette (${S.palK} entries, degree ${S.palNc === 3 ? 1 : S.palNc === 8 ? 2 : 3})` : ''}${S.compact ? ` + compact (${S.posb}-bit pos, ${S.scb}-bit scale)` : ''}${S.sorted ? ' + sorted/deflated' : ''}, rotation ${S.bn}/${S.bn}/${S.bp}${S.dang ? ' dangent' : ''} (${2 * S.bn + S.bp} bits) | ${W}x${H} px | sort ${(t1 - t0).toFixed(1)} ms, draw submit ${(t2 - t1).toFixed(1)} ms (CPU side; not GPU time) | file ${(S.packedBytes / 1e6).toFixed(1)} MB${S.how ? ' (' + S.how + ')' : ''}, GPU ${(S.bytes / 1e6).toFixed(1)} MB`;
 }
 ['fused', 'exact', 'sh', 'aa', 'edge'].forEach(id => $(id).addEventListener('change', () => dirty = true));
 async function loadBuffer(raw, how) {
