@@ -40,7 +40,7 @@
 <div id="hud"><div><input type="file" id="file" accept=".splatpk"> <input type="text" id="url" placeholder="or a URL to a .splatpk" size="26" spellcheck="false"> <button id="loadurl" title="shift-click downloads again even if a copy is stored">load</button> <button id="loadDemourl" title="load the sample scene from the radicaltrig repository">load demo</button> <button id="reset" title="camera angle, zoom, target and field of view back to the start; locks are not touched">reset camera</button> <button id="defaults" title="opacity, blur, sharpen, AA and edge settings back to their defaults; camera and locks are not touched">reset render</button> <button id="resetlocks" title="up axis back to -Y, turntable on, tilt free; the view direction is kept">reset locks</button> <span class="dim">H hides this panel</span></div>
 <div><label><span id="camic">🌐</span> camera <select id="cam"><option value="orbit">orbit</option><option value="fly">free-fly</option></select></label>
 <span class="dim" id="upv"></span>
-<label title="keep every Nth splat when a scene loads: less memory, faster sort, thinner look. auto = 1/4 on a touch screen, full on a desktop. Changing it reloads the scene (from the stored copy, no new download).">🧩 detail <select id="lod"><option value="auto">auto</option><option value="1">full</option><option value="2">1/2</option><option value="4">1/4</option><option value="8">1/8</option><option value="16">1/16</option></select></label> <label title="draw at a fraction of the screen resolution and let the browser scale it up: the main speed-up on phones">🔍 render scale <select id="rscale"><option value="auto">auto</option><option value="1">1x</option><option value="0.75">3/4</option><option value="0.5">1/2</option><option value="0.35">1/3</option></select></label> <label>aspect <select id="aspect"><option value="fill">fill window</option><option>16:9</option><option>21:9</option><option>4:3</option><option>1:1</option><option value="custom">custom</option></select> <input id="aspectc" type="text" size="9" value="1919x910" hidden></label></div>
+<label title="keep every Nth splat when a scene loads: less memory, faster sort, thinner look. auto = 1/4 on a touch screen, full on a desktop. Changing it reloads the scene (from the stored copy, no new download).">🧩 detail <select id="lod"><option value="auto">auto</option><option value="1">full</option><option value="2">1/2</option><option value="4">1/4</option><option value="8">1/8</option><option value="16">1/16</option></select></label> <label title="how the splat order is refreshed. The order depends only on the viewing direction, so zooming and panning never need a new sort. background: a worker thread sorts while you keep dragging (the order catches up a moment later). skip: sort on the main thread, but only when the direction changed. every frame: the old behaviour.">⇅ sort <select id="sortmode"><option value="bg">background</option><option value="smart">skip if unchanged</option><option value="always">every frame</option></select></label> <label title="draw at a fraction of the screen resolution and let the browser scale it up: the main speed-up on phones">🔍 render scale <select id="rscale"><option value="auto">auto</option><option value="1">1x</option><option value="0.75">3/4</option><option value="0.5">1/2</option><option value="0.35">1/3</option></select></label> <label>aspect <select id="aspect"><option value="fill">fill window</option><option>16:9</option><option>21:9</option><option>4:3</option><option>1:1</option><option value="custom">custom</option></select> <input id="aspectc" type="text" size="9" value="1919x910" hidden></label></div>
 <details id="vis"><summary>👓 visual settings</summary><div class="sl"><label for="fov">🧿 field of view</label><input type="range" id="fov" min="15" max="100" step="1" value="45"><span><span id="fovv"></span>&deg;</span>
 <label for="opa">🛎 opacity</label><input type="range" id="opa" min="0.25" max="2" step="0.01" value="1"><span>&times;<span id="opav"></span></span>
 <label for="dil">🦠 blur (dilation)</label><input type="range" id="dil" min="0" max="1" step="0.01" value="0.3"><span><span id="dilv"></span> px&sup2;</span>
@@ -260,6 +260,7 @@ async function expandSorted(ab) {
   return out.buffer;
 }
 
+let sceneId = 0;
 function loadPK(ab, packedBytes, sorted, stride) {
   stride = stride || detailStride();
   const dv = new DataView(ab), u8 = new Uint8Array(ab);
@@ -338,7 +339,8 @@ function loadPK(ab, packedBytes, sorted, stride) {
   for (let k = 0; k < 3; k++) { for (let i = 0; i < n; i++) tmp[i] = pos[3 * i + k]; tmp.sort(); ctr[k] = tmp[Math.floor(n / 2)]; }
   for (let i = 0; i < n; i++) tmp[i] = Math.hypot(pos[3 * i] - ctr[0], pos[3 * i + 1] - ctr[1], pos[3 * i + 2] - ctr[2]);
   tmp.sort(); const radius = tmp[Math.floor(0.97 * (n - 1))];
-  S = {n, nAll, stride, bn, bp, dang, cb, sh1, pal, palK, palNc, compact, posb, scb, pos, ctr, radius, depth: new Float32Array(n), idx: new Uint32Array(n), bytes: W * H * ((sh1 || pal) ? 48 : 32) + 4 * n + palBytes, packedBytes: packedBytes || ab.byteLength, sorted: !!sorted};
+  S = {id: ++sceneId, sortedFw: null, n, nAll, stride, bn, bp, dang, cb, sh1, pal, palK, palNc, compact, posb, scb, pos, ctr, radius, depth: new Float32Array(n), idx: new Uint32Array(n), bytes: W * H * ((sh1 || pal) ? 48 : 32) + 4 * n + palBytes, packedBytes: packedBytes || ab.byteLength, sorted: !!sorted};
+  initWorker();
   return S;
 }
 
@@ -408,6 +410,42 @@ function sortSplats(V, exact) {
   for (let i = 0; i < n; i++) idx[cnt[key[i]]++] = i;
 }
 
+// ---- sort scheduling. The back-to-front order is by depth along the viewing direction fw, so it does not change when the camera only moves, zooms or pans.
+// 'smart': re-sort on the main thread only when fw has turned by more than SORT_TOL. 'bg': the same test, but the sort runs in a worker (positions copied once per scene)
+// and the order is swapped in when it arrives; drawing continues with the previous order meanwhile. 'always': every frame, as before.
+const SORT_TOL = Math.cos(0.3 * Math.PI / 180);
+const WORKER_SRC = `let pos = null, n = 0;
+onmessage = e => { const m = e.data;
+  if (m.init) { pos = m.pos; n = m.n; return; }
+  const t0 = performance.now(), [fx, fy, fz] = m.fw, [cx, cy, cz] = m.cam, depth = new Float32Array(n); let mn = Infinity, mx = -Infinity;
+  for (let i = 0; i < n; i++) { const d = fx * (pos[3 * i] - cx) + fy * (pos[3 * i + 1] - cy) + fz * (pos[3 * i + 2] - cz); depth[i] = d; if (d < mn) mn = d; if (d > mx) mx = d; }
+  const NB = 65536, cnt = new Uint32Array(NB + 1), key = new Uint16Array(n), idx = new Uint32Array(n), sc = (NB - 1) / Math.max(mx - mn, 1e-20);
+  for (let i = 0; i < n; i++) { const k = NB - 1 - Math.floor((depth[i] - mn) * sc); key[i] = k; cnt[k + 1]++; }
+  for (let k = 0; k < NB; k++) cnt[k + 1] += cnt[k];
+  for (let i = 0; i < n; i++) idx[cnt[key[i]]++] = i;
+  postMessage({id: m.id, fw: m.fw, idx, ms: performance.now() - t0}, [idx.buffer]); };`;
+let worker = null, bgBusy = false, bgMs = 0, wurl = null;
+function initWorker() {
+  if (worker) { worker.terminate(); worker = null; } bgBusy = false;
+  if (typeof Worker === 'undefined' || !S) return;
+  try {
+    wurl = wurl || URL.createObjectURL(new Blob([WORKER_SRC], {type: 'text/javascript'}));
+    worker = new Worker(wurl);
+    worker.onerror = () => { worker = null; bgBusy = false; dirty = true; };   // fall back to the main thread
+    worker.onmessage = e => { const m = e.data; bgBusy = false; if (!S || m.id !== S.id) return;
+      S.idx = m.idx; S.sortedFw = m.fw; bgMs = m.ms; dirty = true; };
+    const copy = S.pos.slice(); worker.postMessage({init: true, pos: copy, n: S.n}, [copy.buffer]);
+  } catch (err) { worker = null; }
+}
+function ensureSorted(V) {   // returns 'sorted' | 'skipped' | 'background'
+  const mode = $('sortmode').value, exact = $('exact').checked;
+  if (mode === 'always' || exact) { sortSplats(V, exact); S.sortedFw = V.fw.slice(); return 'sorted'; }
+  const f = S.sortedFw, turned = !f || V.fw[0] * f[0] + V.fw[1] * f[1] + V.fw[2] * f[2] < SORT_TOL;
+  if (!turned) return 'skipped';
+  if (mode === 'smart' || !worker || !f) { sortSplats(V, false); S.sortedFw = V.fw.slice(); return 'sorted'; }   // the first order of a scene is made at once
+  if (!bgBusy) { bgBusy = true; worker.postMessage({id: S.id, fw: V.fw.slice(), cam: V.cam.slice()}); }
+  return 'background';
+}
 function draw(V, W, H, fov, opts) {
   gl.useProgram(prog); gl.bindVertexArray(vao);
   gl.uniform3f(U('uCam'), ...V.cam); gl.uniform3f(U('uRt'), ...V.rt); gl.uniform3f(U('uDn'), ...V.dn); gl.uniform3f(U('uFw'), ...V.fw);
@@ -651,11 +689,12 @@ function frame() {
   const dpr = Math.min(devicePixelRatio || 1, 2) * renderScale(), W = Math.max(16, Math.floor(canvas.clientWidth * dpr)), H = Math.max(16, Math.floor(canvas.clientHeight * dpr));
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
   const V = viewFromBasis(curBasis(), fov, Math.max(W, H), zoom);
-  const t0 = performance.now(); sortSplats(V, $('exact').checked); const t1 = performance.now();
+  const t0 = performance.now(); const sortHow = ensureSorted(V); const t1 = performance.now();
   present(V, W, H, uiOpts()); const t2 = performance.now();
   $('shl').hidden = !(S.sh1 || S.pal);
-  $('stats').textContent = `${S.n.toLocaleString()} splats${S.stride > 1 ? ` (1 of every ${S.stride} of ${S.nAll.toLocaleString()}; detail select)` : ''}${S.sh1 ? ' + SH1' : ''}${S.pal ? ` + SH palette (${S.palK} entries, degree ${S.palNc === 3 ? 1 : S.palNc === 8 ? 2 : 3})` : ''}${S.compact ? ` + compact (${S.posb}-bit pos, ${S.scb}-bit scale)` : ''}${S.sorted ? ' + sorted/deflated' : ''}, rotation ${S.bn}/${S.bn}/${S.bp}${S.dang ? ' dangent' : ''} (${2 * S.bn + S.bp} bits) | ${W}x${H} px | sort ${(t1 - t0).toFixed(1)} ms, draw submit ${(t2 - t1).toFixed(1)} ms (CPU side; not GPU time) | file ${(S.packedBytes / 1e6).toFixed(1)} MB${S.how ? ' (' + S.how + ')' : ''}, GPU ${(S.bytes / 1e6).toFixed(1)} MB`;
+  $('stats').textContent = `${S.n.toLocaleString()} splats${S.stride > 1 ? ` (1 of every ${S.stride} of ${S.nAll.toLocaleString()}; detail select)` : ''}${S.sh1 ? ' + SH1' : ''}${S.pal ? ` + SH palette (${S.palK} entries, degree ${S.palNc === 3 ? 1 : S.palNc === 8 ? 2 : 3})` : ''}${S.compact ? ` + compact (${S.posb}-bit pos, ${S.scb}-bit scale)` : ''}${S.sorted ? ' + sorted/deflated' : ''}, rotation ${S.bn}/${S.bn}/${S.bp}${S.dang ? ' dangent' : ''} (${2 * S.bn + S.bp} bits) | ${W}x${H} px | sort ${sortHow === 'background' || (worker && $('sortmode').value === 'bg') ? `${bgMs.toFixed(0)} ms in background, ${(t1 - t0).toFixed(1)} ms here` : `${(t1 - t0).toFixed(1)} ms${sortHow === 'skipped' ? ' (skipped)' : ''}`}, draw submit ${(t2 - t1).toFixed(1)} ms (CPU side; not GPU time) | file ${(S.packedBytes / 1e6).toFixed(1)} MB${S.how ? ' (' + S.how + ')' : ''}, GPU ${(S.bytes / 1e6).toFixed(1)} MB`;
 }
+$('sortmode').addEventListener('change', () => { if (S) S.sortedFw = null; dirty = true; $('sortmode').blur(); });
 ['fused', 'exact', 'sh', 'aa', 'edge'].forEach(id => $(id).addEventListener('change', () => dirty = true));
 async function loadBuffer(raw, how) {
   const srt = raw.byteLength >= 12 && (new Uint8Array(raw)[11] & 8) !== 0;
