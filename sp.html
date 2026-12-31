@@ -427,17 +427,19 @@ onmessage = e => { const m = e.data;
     const dx = pos[3 * i] - cx, dy = pos[3 * i + 1] - cy, dz = pos[3 * i + 2] - cz, z = fx * dx + fy * dy + fz * dz;
     depth[i] = z; let b = 1;
     if (cull) {
-      const s = 3 * smax[i];
       if (z < near) b = 0;                       // the shader drops these too
       else {
-        const inv = f / z, x = rx * dx + ry * dy + rz * dz, y = ux * dx + uy * dy + uz * dz, rp = s * inv;
+        const s = 3 * smax[i], inv = f / z, x = rx * dx + ry * dy + rz * dz, y = ux * dx + uy * dy + uz * dz, rp = s * inv;
         if (Math.abs(x) * inv - rp > wh || Math.abs(y) * inv - rp > hh) b = 0;      // outside the widened screen
-        else { const bk = Math.floor(Math.log2(rp + 1e-9) * 4) + 60; b = 1 + (bk < 0 ? 0 : bk > 126 ? 126 : bk); }   // importance: on-screen size, log scale
       }
     }
-    bin[i] = b; if (b) { vis++; hist[b]++; if (z < mn) mn = z; if (z > mx) mx = z; } }
+    bin[i] = b; if (b) { vis++; if (z < mn) mn = z; if (z > mx) mx = z; } }
+  hist[1] = vis;
   let thr = 1, K = m.K;
-  if (cull && vis > K) { let cum = 0; for (let b = 127; b >= 1; b--) { cum += hist[b]; if (cum > K) { thr = Math.min(b + 1, 127); break; } } }   // keep the biggest-on-screen splats
+  if (cull && vis > K) {   // over budget: rank the visible splats by projected size (a quarter-octave bucket read straight from the float's exponent bits)
+    const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer); hist[1] = 0;
+    for (let i = 0; i < n; i++) if (bin[i]) { f32[0] = 3 * smax[i] * f / Math.max(depth[i], near); const bk = (u32[0] >>> 21) - 448; const c = bk < 0 ? 0 : bk > 126 ? 126 : bk; bin[i] = 1 + c; hist[1 + c]++; }
+    let cum = 0; for (let b = 127; b >= 1; b--) { cum += hist[b]; if (cum > K) { thr = Math.min(b + 1, 127); break; } } }   // keep the biggest-on-screen splats
   let cnt0 = 0; for (let b = thr; b < 128; b++) cnt0 += hist[b];
   const NB = 65536, cnt = new Uint32Array(NB + 1), key = new Uint16Array(n), idx = new Uint32Array(cnt0), sc = (NB - 1) / Math.max(mx - mn, 1e-20);
   for (let i = 0; i < n; i++) if (bin[i] >= thr) { const k = NB - 1 - Math.floor((depth[i] - mn) * sc); key[i] = k; cnt[k + 1]++; }
