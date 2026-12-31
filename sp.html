@@ -400,7 +400,8 @@ function viewFromDir(dir, fov, size, zoom) {
 function fibDir(v, K) { const zc = 1 - 2 * (v + 0.5) / K, rr = Math.sqrt(1 - zc * zc), th = v * 2.399963229728653; return [rr * radicalCosine(th), rr * radicalSine(th), zc]; }
 
 // back-to-front order. Default: 16-bit counting sort on depth (approximate). exact: full comparison sort.
-function sortSplats(V, exact) {
+function sortSplats(V, exact) { S.idxDirty = true; sortSplatsInner(V, exact); }
+function sortSplatsInner(V, exact) {
   const {n, pos, depth, idx} = S; const [fx, fy, fz] = V.fw, [cx, cy, cz] = V.cam; let mn = Infinity, mx = -Infinity;
   for (let i = 0; i < n; i++) { const d = fx * (pos[3 * i] - cx) + fy * (pos[3 * i + 1] - cy) + fz * (pos[3 * i + 2] - cz); depth[i] = d; if (d < mn) mn = d; if (d > mx) mx = d; }
   if (exact) { for (let i = 0; i < n; i++) idx[i] = i; idx.sort((a, b) => depth[b] - depth[a]); return; }
@@ -433,7 +434,7 @@ function initWorker() {
     worker = new Worker(wurl);
     worker.onerror = () => { worker = null; bgBusy = false; dirty = true; };   // fall back to the main thread
     worker.onmessage = e => { const m = e.data; bgBusy = false; if (!S || m.id !== S.id) return;
-      S.idx = m.idx; S.sortedFw = m.fw; bgMs = m.ms; dirty = true; };
+      S.idx = m.idx; S.idxDirty = true; S.sortedFw = m.fw; bgMs = m.ms; dirty = true; };
     const copy = S.pos.slice(); worker.postMessage({init: true, pos: copy, n: S.n}, [copy.buffer]);
   } catch (err) { worker = null; }
 }
@@ -451,7 +452,8 @@ function draw(V, W, H, fov, opts) {
   gl.uniform3f(U('uCam'), ...V.cam); gl.uniform3f(U('uRt'), ...V.rt); gl.uniform3f(U('uDn'), ...V.dn); gl.uniform3f(U('uFw'), ...V.fw);
   gl.uniform1f(U('uF'), V.f); gl.uniform2f(U('uView'), W, H); gl.uniform1f(U('uNear'), 0.05 * S.radius); gl.uniform1i(U('uFused'), opts.fused ? 1 : 0); gl.uniform1i(U('uSH'), (S.sh1 || S.pal) && opts.sh ? 1 : 0); gl.uniform1i(U('uAA'), opts.aa ? 1 : 0);
   gl.uniform1f(U('uDil'), opts.dil === undefined ? 0.3 : opts.dil); gl.uniform1f(U('uOpa'), opts.opa === undefined ? 1 : opts.opa);
-  gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, S.idx);
+  gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf);
+  if (S.idxDirty !== false) { gl.bufferSubData(gl.ARRAY_BUFFER, 0, S.idx); S.idxDirty = false; }   // upload the order only when it changed, not on every frame
   gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
   gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, S.n);
@@ -650,7 +652,7 @@ $('lod').addEventListener('change', () => { $('lod').blur();
 function detailStride() { const v = $('lod').value; return v === 'auto' ? (COARSE ? 4 : 1) : +v; }
 function renderScale() { const v = $('rscale').value; return v === 'auto' ? (COARSE ? 0.5 : 1) : +v; }
 $('rscale').addEventListener('change', () => { dirty = true; $('rscale').blur(); });
-function setPanel(show) { $('hud').hidden = !show; const b = $('hudbtn'); b.textContent = show ? '\u{1F6E0} hide' : '\u{1F6E0} show'; b.setAttribute('aria-expanded', show); dirty = true; }
+function setPanel(show) { $('hud').hidden = !show; gizmo.hidden = !show; const b = $('hudbtn'); b.textContent = show ? '\u{1F6E0} hide' : '\u{1F6E0} show'; b.setAttribute('aria-expanded', show); dirty = true; }
 $('hudbtn').addEventListener('click', () => { setPanel($('hud').hidden); $('hudbtn').blur(); });
 let last = performance.now();
 // ---- axis gizmo (top right): the world +X, +Y, +Z directions as seen from the camera, drawn on a 2D canvas. A ball further from the viewer is drawn
@@ -689,10 +691,11 @@ function frame() {
   const dpr = Math.min(devicePixelRatio || 1, 2) * renderScale(), W = Math.max(16, Math.floor(canvas.clientWidth * dpr)), H = Math.max(16, Math.floor(canvas.clientHeight * dpr));
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
   const V = viewFromBasis(curBasis(), fov, Math.max(W, H), zoom);
+  const tDraw = performance.now(); if (S.prevDraw && tDraw - S.prevDraw < 500) S.gap = S.gap ? 0.8 * S.gap + 0.2 * (tDraw - S.prevDraw) : tDraw - S.prevDraw; else S.gap = 0; S.prevDraw = tDraw;
   const t0 = performance.now(); const sortHow = ensureSorted(V); const t1 = performance.now();
   present(V, W, H, uiOpts()); const t2 = performance.now();
   $('shl').hidden = !(S.sh1 || S.pal);
-  $('stats').textContent = `${S.n.toLocaleString()} splats${S.stride > 1 ? ` (1 of every ${S.stride} of ${S.nAll.toLocaleString()}; detail select)` : ''}${S.sh1 ? ' + SH1' : ''}${S.pal ? ` + SH palette (${S.palK} entries, degree ${S.palNc === 3 ? 1 : S.palNc === 8 ? 2 : 3})` : ''}${S.compact ? ` + compact (${S.posb}-bit pos, ${S.scb}-bit scale)` : ''}${S.sorted ? ' + sorted/deflated' : ''}, rotation ${S.bn}/${S.bn}/${S.bp}${S.dang ? ' dangent' : ''} (${2 * S.bn + S.bp} bits) | ${W}x${H} px | sort ${sortHow === 'background' || (worker && $('sortmode').value === 'bg') ? `${bgMs.toFixed(0)} ms in background, ${(t1 - t0).toFixed(1)} ms here` : `${(t1 - t0).toFixed(1)} ms${sortHow === 'skipped' ? ' (skipped)' : ''}`}, draw submit ${(t2 - t1).toFixed(1)} ms (CPU side; not GPU time) | file ${(S.packedBytes / 1e6).toFixed(1)} MB${S.how ? ' (' + S.how + ')' : ''}, GPU ${(S.bytes / 1e6).toFixed(1)} MB`;
+  $('stats').textContent = `${S.n.toLocaleString()} splats${S.stride > 1 ? ` (1 of every ${S.stride} of ${S.nAll.toLocaleString()}; detail select)` : ''}${S.sh1 ? ' + SH1' : ''}${S.pal ? ` + SH palette (${S.palK} entries, degree ${S.palNc === 3 ? 1 : S.palNc === 8 ? 2 : 3})` : ''}${S.compact ? ` + compact (${S.posb}-bit pos, ${S.scb}-bit scale)` : ''}${S.sorted ? ' + sorted/deflated' : ''}, rotation ${S.bn}/${S.bn}/${S.bp}${S.dang ? ' dangent' : ''} (${2 * S.bn + S.bp} bits) | ${W}x${H} px | sort ${sortHow === 'background' || (worker && $('sortmode').value === 'bg') ? `${bgMs.toFixed(0)} ms in background, ${(t1 - t0).toFixed(1)} ms here` : `${(t1 - t0).toFixed(1)} ms${sortHow === 'skipped' ? ' (skipped)' : ''}`}, draw submit ${(t2 - t1).toFixed(1)} ms (CPU side; not GPU time)${S.gap ? `, a frame every ${S.gap.toFixed(0)} ms (${(1000 / S.gap).toFixed(0)} fps)` : ''} | file ${(S.packedBytes / 1e6).toFixed(1)} MB${S.how ? ' (' + S.how + ')' : ''}, GPU ${(S.bytes / 1e6).toFixed(1)} MB`;
 }
 $('sortmode').addEventListener('change', () => { if (S) S.sortedFw = null; dirty = true; $('sortmode').blur(); });
 ['fused', 'exact', 'sh', 'aa', 'edge'].forEach(id => $(id).addEventListener('change', () => dirty = true));
