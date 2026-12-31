@@ -14,10 +14,10 @@
 </style></head><body>
 <canvas id="c"></canvas>
 <canvas id="gizmo" width="240" height="240" style="position:fixed;top:10px;right:10px;width:120px;height:120px;pointer-events:auto;z-index:5;border-radius:50%"></canvas>
-<div id="hud"><div><input type="file" id="file" accept=".splatpk"> <input type="text" id="url" placeholder="or a URL to a .splatpk" size="26" spellcheck="false"> <button id="loadurl" title="shift-click downloads again even if a copy is stored">load</button> <button id="loadDemourl" title="load the sample scene from the radicaltrig repository">load demo</button> <button id="reset" title="back to the starting view">reset view</button> <button id="defaults">default look</button> <span class="dim">H hides this panel</span></div>
+<div id="hud"><div><input type="file" id="file" accept=".splatpk"> <input type="text" id="url" placeholder="or a URL to a .splatpk" size="26" spellcheck="false"> <button id="loadurl" title="shift-click downloads again even if a copy is stored">load</button> <button id="loadDemourl" title="load the sample scene from the radicaltrig repository">load demo</button> <button id="reset" title="camera angle, zoom, target and field of view back to the start; locks are not touched">reset camera</button> <button id="defaults" title="opacity, blur, sharpen, AA and edge settings back to their defaults; camera and locks are not touched">reset render</button> <button id="resetlocks" title="up axis back to -Y, turntable on, tilt free; the view direction is kept">reset locks</button> <span class="dim">H hides this panel</span></div>
 <div><label>camera <select id="cam"><option value="orbit">orbit</option><option value="fly">free-fly</option></select></label>
-<label><input type="checkbox" id="lock" checked> keep up axis (turntable)</label> <span class="dim" id="upv"></span>
-<label>aspect <select id="aspect"><option value="fill">fill window</option><option>16:9</option><option>21:9</option><option>4:3</option><option>1:1</option><option value="custom">custom</option></select> <input id="aspectc" type="text" size="9" value="1919x910" hidden></label></div>
+<label><input type="checkbox" id="lock" checked> keep up axis (turntable)</label> <label title="with the up axis kept, vertical drag no longer tilts: the scene only swivels about the up axis"><input type="checkbox" id="freezet"> freeze tilt (swivel only)</label> <span class="dim" id="upv"></span>
+<label title="draw at a fraction of the screen resolution and let the browser scale it up: the main speed-up on phones">render scale <select id="rscale"><option value="auto">auto</option><option value="1">1x</option><option value="0.75">3/4</option><option value="0.5">1/2</option><option value="0.35">1/3</option></select></label> <label>aspect <select id="aspect"><option value="fill">fill window</option><option>16:9</option><option>21:9</option><option>4:3</option><option>1:1</option><option value="custom">custom</option></select> <input id="aspectc" type="text" size="9" value="1919x910" hidden></label></div>
 <div class="sl"><label for="fov">field of view</label><input type="range" id="fov" min="15" max="100" step="1" value="45"><span><span id="fovv"></span>&deg;</span>
 <label for="opa">opacity</label><input type="range" id="opa" min="0.25" max="2" step="0.01" value="1"><span>&times;<span id="opav"></span></span>
 <label for="dil">blur (dilation)</label><input type="range" id="dil" min="0" max="1" step="0.01" value="0.3"><span><span id="dilv"></span> px&sup2;</span>
@@ -28,6 +28,7 @@
 <label><input type="checkbox" id="aa" checked> opacity compensation (AA)</label>
 <label id="shl" hidden><input type="checkbox" id="sh" checked> view-dependent colour (SH)</label></div>
 <div id="stats">load a .splatpk file (made by <b>splatpack pack</b>)</div>
+<div class="dim" id="gpuinfo"></div>
 <div class="dim">orbit: drag = orbit, right-drag = pan, wheel = zoom. fly: drag = look, W A S D move, Q / E down / up, Shift x10, Alt x0.1, wheel = forward / back. V switches mode.</div></div>
 <div id="drop"></div>
 <script>
@@ -164,9 +165,13 @@ void main() {
 }`;
 
 const $ = id => document.getElementById(id);
-const canvas = $('c'), gl = canvas.getContext('webgl2', {antialias: false, alpha: false, preserveDrawingBuffer: true});
+addEventListener('error', e => { const s = $('stats'); if (s) s.textContent = 'error: ' + (e.message || e.error) + (e.lineno ? ' (line ' + e.lineno + ')' : ''); });   // a phone has no console: show it on the page
+addEventListener('unhandledrejection', e => { const s = $('stats'); if (s) s.textContent = 'error: ' + ((e.reason && e.reason.message) || e.reason); });
+const canvas = $('c'), gl = canvas.getContext('webgl2', {antialias: false, alpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance'});   // no preserveDrawingBuffer: on a tile-based phone GPU it forces a copy of every frame
 if (!gl) { $('stats').textContent = 'WebGL2 is not available'; throw new Error('no webgl2'); }
 gl.getExtension('EXT_color_buffer_float');
+{ const dbg = gl.getExtension('WEBGL_debug_renderer_info'), name = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  $('gpuinfo').textContent = `${name} | max texture ${gl.getParameter(gl.MAX_TEXTURE_SIZE)} | pixel ratio ${(devicePixelRatio || 1).toFixed(2)}`; }
 function shader(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
   if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
 const prog = gl.createProgram(); gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS));
@@ -436,7 +441,8 @@ function setMode(m) {
   if (m === 'fly') cam.pos = orbitPos(Bs);
   else { cam.dist = pivotDepth(Bs); cam.target = [cam.pos[0] + cam.dist * Bs.fw[0], cam.pos[1] + cam.dist * Bs.fw[1], cam.pos[2] + cam.dist * Bs.fw[2]]; }
   cam.mode = m; $('cam').value = m; dirty = true; }
-lockBox.addEventListener('change', () => {
+const freezeBox = $('freezet'); function syncFreeze() { freezeBox.disabled = !lockBox.checked; dirty = true; }
+lockBox.addEventListener('change', () => { syncFreeze();
   if (lockBox.checked) [az, el] = azElFromFw(B.fw);
   else B = basisFromAzEl(az, el);
   dirty = true; });
@@ -447,7 +453,7 @@ $('upv').textContent = 'up = -Y (0.000, -1.000, 0.000)';   // the default: the l
 function setUp(u, label, forceLock) {
   const fw = lockBox.checked ? basisFromAzEl(az, el).fw : B.fw;   // read before UP changes: az/el are only current while locked
   UP = unit3(u);
-  if (forceLock) lockBox.checked = true;
+  if (forceLock) { lockBox.checked = true; syncFreeze(); }
   if (lockBox.checked) [az, el] = azElFromFw(fw);
   $('upv').textContent = label ? label + ' (' + UP.map(v => v.toFixed(3)).join(', ') + ')' : '';
   dirty = true; }
@@ -456,12 +462,14 @@ function setUp(u, label, forceLock) {
 function gizmoClick(h) {
   const d = lockBox.checked ? dot3(h.v, UP) : 0;
   if (d > 0.999) setUp(h.v.map(v => -v), 'up = -' + h.n, true);
-  else if (d < -0.999) { B = basisFromAzEl(az, el); lockBox.checked = false; $('upv').textContent = ''; dirty = true; }
+  else if (d < -0.999) { B = basisFromAzEl(az, el); lockBox.checked = false; $('upv').textContent = ''; syncFreeze(); }
   else setUp(h.v, 'up = +' + h.n, true); }
 function overGizmo(e) { const r = gizmo.getBoundingClientRect(); const x = e.clientX - r.left, y = e.clientY - r.top;
   return gHits.filter(h => Math.hypot(h.x - x, h.y - y) < h.r + 4).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0]; }
 $('cam').addEventListener('change', () => { if (S) setMode($('cam').value); $('cam').blur(); });   // blur: a focused select would swallow W A S D and V
-$('reset').addEventListener('click', () => { if (S) homeView(); });
+$('reset').addEventListener('click', () => { $('fov').value = 45; $('fov').dispatchEvent(new Event('input')); if (S) homeView(); });   // camera only: the lock settings are never touched by a reset
+syncFreeze();
+$('resetlocks').addEventListener('click', () => { $('freezet').checked = false; if (S) setUp([0, -1, 0], 'up = -Y', true); else { lockBox.checked = true; UP = [0, -1, 0]; $('upv').textContent = 'up = -Y (0.000, -1.000, 0.000)'; } syncFreeze(); });
 
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('pointerdown', e => { try { canvas.setPointerCapture(e.pointerId); } catch (_) {} });
@@ -474,7 +482,7 @@ canvas.addEventListener('pointermove', e => {
   }
   if (!(e.buttons & 1)) return;
   const dAz = -e.movementX * 0.006, dEl = e.movementY * 0.006;   // the same sign serves orbit (grab the scene) and fly (turn the head)
-  if (lockBox.checked) { az += dAz; el = Math.max(-EL_MAX, Math.min(EL_MAX, el + dEl)); }
+  if (lockBox.checked) { az += dAz; if (!freezeBox.checked) el = Math.max(-EL_MAX, Math.min(EL_MAX, el + dEl)); }
   else {
     const up = [-B.dn[0], -B.dn[1], -B.dn[2]];
     let fw = rot3(B.fw, up, dAz), rt = rot3(B.rt, up, dAz);          // yaw about the camera's own up axis
@@ -545,7 +553,11 @@ function present(V, W, H, opts) {   // to the screen: straight draw, or draw to 
 const RANGES = {fov: v => v.toFixed(0), opa: v => v.toFixed(2), dil: v => v.toFixed(2), sharp: v => v.toFixed(2), speed: v => v.toFixed(1)};
 for (const id in RANGES) { const upd = () => { $(id + 'v').textContent = RANGES[id](+$(id).value); }; $(id).addEventListener('input', () => { upd(); if (id === 'fov') fov = +$('fov').value; dirty = true; }); upd(); }
 const uiOpts = () => ({fused: $('fused').checked, sh: $('sh').checked, aa: $('aa').checked, dil: +$('dil').value, opa: +$('opa').value, sharp: +$('sharp').value, edge: $('edge').checked});
-$('defaults').addEventListener('click', () => { for (const [id, v] of [['opa', 1], ['dil', 0.3], ['sharp', 0], ['fov', 45]]) { $(id).value = v; $(id).dispatchEvent(new Event('input')); } $('aa').checked = true; $('edge').checked = true; dirty = true; });
+$('defaults').addEventListener('click', () => { for (const [id, v] of [['opa', 1], ['dil', 0.3], ['sharp', 0]]) { $(id).value = v; $(id).dispatchEvent(new Event('input')); } $('aa').checked = true; $('edge').checked = true; dirty = true; });
+// render scale: auto = full resolution with a mouse, half resolution on a touch screen (the pixel count and the blending behind it dominate the cost on a phone GPU)
+const COARSE = matchMedia('(pointer: coarse)').matches;
+function renderScale() { const v = $('rscale').value; return v === 'auto' ? (COARSE ? 0.5 : 1) : +v; }
+$('rscale').addEventListener('change', () => { dirty = true; $('rscale').blur(); });
 let last = performance.now();
 // ---- axis gizmo (top right): the world +X, +Y, +Z directions as seen from the camera, drawn on a 2D canvas. A ball further from the viewer is drawn
 // smaller and dimmer; the dot shows where the axis points. The locked up axis (if any) is outlined in white.
@@ -580,7 +592,7 @@ function frame() {
     if (keys.has('KeyE')) add(Bs.dn, -1); if (keys.has('KeyQ')) add(Bs.dn, 1);
     for (let i = 0; i < 3; i++) cam.pos[i] += m[i] * sp; dirty = true; }
   if (!S || !dirty) return; dirty = false; drawGizmo(curBasis());
-  const dpr = Math.min(devicePixelRatio || 1, 2), W = Math.floor(canvas.clientWidth * dpr), H = Math.floor(canvas.clientHeight * dpr);
+  const dpr = Math.min(devicePixelRatio || 1, 2) * renderScale(), W = Math.max(16, Math.floor(canvas.clientWidth * dpr)), H = Math.max(16, Math.floor(canvas.clientHeight * dpr));
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
   const V = viewFromBasis(curBasis(), fov, Math.max(W, H), zoom);
   const t0 = performance.now(); sortSplats(V, $('exact').checked); const t1 = performance.now();
