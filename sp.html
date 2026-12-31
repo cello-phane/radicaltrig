@@ -40,7 +40,7 @@
 <div id="hud"><div><input type="file" id="file" accept=".splatpk"> <input type="text" id="url" placeholder="or a URL to a .splatpk" size="26" spellcheck="false"> <button id="loadurl" title="shift-click downloads again even if a copy is stored">load</button> <button id="loadDemourl" title="load the sample scene from the radicaltrig repository">load demo</button> <button id="reset" title="camera angle, zoom, target and field of view back to the start; locks are not touched">reset camera</button> <button id="defaults" title="opacity, blur, sharpen, AA and edge settings back to their defaults; camera and locks are not touched">reset render</button> <button id="resetlocks" title="up axis back to -Y, turntable on, tilt free; the view direction is kept">reset locks</button> <span class="dim">H hides this panel</span></div>
 <div><label><span id="camic">🌐</span> camera <select id="cam"><option value="orbit">orbit</option><option value="fly">free-fly</option></select></label>
 <span class="dim" id="upv"></span>
-<label title="keep every Nth splat when a scene loads: less memory, faster sort, thinner look. auto = 1/4 on a touch screen, full on a desktop. Changing it reloads the scene (from the stored copy, no new download).">🧩 detail <select id="lod"><option value="auto">auto</option><option value="1">full</option><option value="2">1/2</option><option value="4">1/4</option><option value="8">1/8</option><option value="16">1/16</option></select></label> <label title="how the splat order is refreshed. The order depends only on the viewing direction, so zooming and panning never need a new sort. background: a worker thread sorts while you keep dragging (the order catches up a moment later). skip: sort on the main thread, but only when the direction changed. every frame: the old behaviour.">⇅ sort <select id="sortmode"><option value="bg">background</option><option value="smart">skip if unchanged</option><option value="always">every frame</option></select></label> <label title="draw at a fraction of the screen resolution and let the browser scale it up: the main speed-up on phones">🔍 render scale <select id="rscale"><option value="auto">auto</option><option value="1">1x</option><option value="0.75">3/4</option><option value="0.5">1/2</option><option value="0.35">1/3</option></select></label> <label>aspect <select id="aspect"><option value="fill">fill window</option><option>16:9</option><option>21:9</option><option>4:3</option><option>1:1</option><option value="custom">custom</option></select> <input id="aspectc" type="text" size="9" value="1919x910" hidden></label></div>
+<label title="keep every Nth splat when a scene loads: less memory, faster sort, thinner look. auto = 1/4 on a touch screen, full on a desktop. Changing it reloads the scene (from the stored copy, no new download).">🧩 detail <select id="lod"><option value="auto">auto</option><option value="1">full</option><option value="2">1/2</option><option value="4">1/4</option><option value="8">1/8</option><option value="16">1/16</option></select></label> <label title="how the splat order is refreshed. The order depends only on the viewing direction, so zooming and panning never need a new sort. background: a worker thread sorts while you keep dragging (the order catches up a moment later). skip: sort on the main thread, but only when the direction changed. every frame: the old behaviour.">⇅ sort <select id="sortmode"><option value="bg">background</option><option value="smart">skip if unchanged</option><option value="always">every frame</option></select></label> <label title="adaptive culling (needs background sort): splats outside the screen or behind the camera are not drawn, and while the frame rate is below about 20 fps the smallest on-screen splats are dropped as well. When you stop touching the view, every visible splat is drawn again.">✂ cull <select id="cullmode"><option value="auto">adaptive</option><option value="off">off</option></select></label> <label title="draw at a fraction of the screen resolution and let the browser scale it up: the main speed-up on phones">🔍 render scale <select id="rscale"><option value="auto">auto</option><option value="1">1x</option><option value="0.75">3/4</option><option value="0.5">1/2</option><option value="0.35">1/3</option></select></label> <label>aspect <select id="aspect"><option value="fill">fill window</option><option>16:9</option><option>21:9</option><option>4:3</option><option>1:1</option><option value="custom">custom</option></select> <input id="aspectc" type="text" size="9" value="1919x910" hidden></label></div>
 <details id="vis"><summary>👓 visual settings</summary><div class="sl"><label for="fov">🧿 field of view</label><input type="range" id="fov" min="15" max="100" step="1" value="45"><span><span id="fovv"></span>&deg;</span>
 <label for="opa">🛎 opacity</label><input type="range" id="opa" min="0.25" max="2" step="0.01" value="1"><span>&times;<span id="opav"></span></span>
 <label for="dil">🦠 blur (dilation)</label><input type="range" id="dil" min="0" max="1" step="0.01" value="0.3"><span><span id="dilv"></span> px&sup2;</span>
@@ -290,7 +290,7 @@ function loadPK(ab, packedBytes, sorted, stride) {
   // detail: keep every stride-th splat (the file is Morton sorted, so this thins the scene evenly) and grow the survivors by sqrt(stride) so surfaces stay covered
   const n = Math.ceil(nAll / stride), grow = Math.sqrt(stride);
   const W = 2048, H = Math.max(1, Math.ceil(n / W));
-  const A = new Uint32Array(W * H * 4), B = new Uint32Array(W * H * 4), C = (sh1 || pal) ? new Uint32Array(W * H * 4) : null, pos = new Float32Array(3 * n);
+  const A = new Uint32Array(W * H * 4), B = new Uint32Array(W * H * 4), C = (sh1 || pal) ? new Uint32Array(W * H * 4) : null, pos = new Float32Array(3 * n), smax = new Float32Array(n);
   const pm = 2 ** posb - 1, sm = 2 ** scb - 1, f32 = new Float32Array(1);
   const r32 = v => { f32[0] = v; return f32[0]; };   // the C decoder returns float32, so round the same way
   for (let i = 0; i < n; i++) {
@@ -311,6 +311,7 @@ function loadPK(ab, packedBytes, sorted, stride) {
     pos[3 * i] = x; pos[3 * i + 1] = y; pos[3 * i + 2] = z;
     A[4 * i] = fbits(x); A[4 * i + 1] = fbits(y); A[4 * i + 2] = fbits(z);
     A[4 * i + 3] = (u8[o + oRgba] | (u8[o + oRgba + 1] << 8) | (u8[o + oRgba + 2] << 16) | (u8[o + oRgba + 3] << 24)) >>> 0;
+    smax[i] = Math.max(s0, s1, s2) * grow;
     B[4 * i] = fbits(s0 * grow); B[4 * i + 1] = fbits(s1 * grow); B[4 * i + 2] = fbits(s2 * grow);
     let code = 0; for (let k = 0; k < cb; k++) code += u8[o + oRot + k] * 2 ** (8 * k);
     B[4 * i + 3] = code >>> 0;
@@ -339,7 +340,8 @@ function loadPK(ab, packedBytes, sorted, stride) {
   for (let k = 0; k < 3; k++) { for (let i = 0; i < n; i++) tmp[i] = pos[3 * i + k]; tmp.sort(); ctr[k] = tmp[Math.floor(n / 2)]; }
   for (let i = 0; i < n; i++) tmp[i] = Math.hypot(pos[3 * i] - ctr[0], pos[3 * i + 1] - ctr[1], pos[3 * i + 2] - ctr[2]);
   tmp.sort(); const radius = tmp[Math.floor(0.97 * (n - 1))];
-  S = {id: ++sceneId, sortedFw: null, n, nAll, stride, bn, bp, dang, cb, sh1, pal, palK, palNc, compact, posb, scb, pos, ctr, radius, depth: new Float32Array(n), idx: new Uint32Array(n), bytes: W * H * ((sh1 || pal) ? 48 : 32) + 4 * n + palBytes, packedBytes: packedBytes || ab.byteLength, sorted: !!sorted};
+  S = {id: ++sceneId, sortedFw: null, sortedView: null, smax, m: n, K: n, budgeted: false, n, nAll, stride, bn, bp, dang, cb, sh1, pal, palK, palNc, compact, posb, scb, pos, ctr, radius, depth: new Float32Array(n), idx: null, bytes: W * H * ((sh1 || pal) ? 48 : 32) + 4 * n + palBytes, packedBytes: packedBytes || ab.byteLength, sorted: !!sorted};
+  S.full = new Uint32Array(n); S.idx = S.full;
   initWorker();
   return S;
 }
@@ -400,9 +402,9 @@ function viewFromDir(dir, fov, size, zoom) {
 function fibDir(v, K) { const zc = 1 - 2 * (v + 0.5) / K, rr = Math.sqrt(1 - zc * zc), th = v * 2.399963229728653; return [rr * radicalCosine(th), rr * radicalSine(th), zc]; }
 
 // back-to-front order. Default: 16-bit counting sort on depth (approximate). exact: full comparison sort.
-function sortSplats(V, exact) { S.idxDirty = true; sortSplatsInner(V, exact); }
+function sortSplats(V, exact) { S.idxDirty = true; S.idx = S.full; S.m = S.n; S.budgeted = false; sortSplatsInner(V, exact); }
 function sortSplatsInner(V, exact) {
-  const {n, pos, depth, idx} = S; const [fx, fy, fz] = V.fw, [cx, cy, cz] = V.cam; let mn = Infinity, mx = -Infinity;
+  const {n, pos, depth} = S, idx = S.full; const [fx, fy, fz] = V.fw, [cx, cy, cz] = V.cam; let mn = Infinity, mx = -Infinity;
   for (let i = 0; i < n; i++) { const d = fx * (pos[3 * i] - cx) + fy * (pos[3 * i + 1] - cy) + fz * (pos[3 * i + 2] - cz); depth[i] = d; if (d < mn) mn = d; if (d > mx) mx = d; }
   if (exact) { for (let i = 0; i < n; i++) idx[i] = i; idx.sort((a, b) => depth[b] - depth[a]); return; }
   const NB = 65536, cnt = new Uint32Array(NB + 1), key = new Uint16Array(n), sc = (NB - 1) / Math.max(mx - mn, 1e-20);
@@ -415,16 +417,40 @@ function sortSplatsInner(V, exact) {
 // 'smart': re-sort on the main thread only when fw has turned by more than SORT_TOL. 'bg': the same test, but the sort runs in a worker (positions copied once per scene)
 // and the order is swapped in when it arrives; drawing continues with the previous order meanwhile. 'always': every frame, as before.
 const SORT_TOL = Math.cos(0.3 * Math.PI / 180);
-const WORKER_SRC = `let pos = null, n = 0;
+const WORKER_SRC = `let pos = null, smax = null, n = 0;
 onmessage = e => { const m = e.data;
-  if (m.init) { pos = m.pos; n = m.n; return; }
-  const t0 = performance.now(), [fx, fy, fz] = m.fw, [cx, cy, cz] = m.cam, depth = new Float32Array(n); let mn = Infinity, mx = -Infinity;
-  for (let i = 0; i < n; i++) { const d = fx * (pos[3 * i] - cx) + fy * (pos[3 * i + 1] - cy) + fz * (pos[3 * i + 2] - cz); depth[i] = d; if (d < mn) mn = d; if (d > mx) mx = d; }
-  const NB = 65536, cnt = new Uint32Array(NB + 1), key = new Uint16Array(n), idx = new Uint32Array(n), sc = (NB - 1) / Math.max(mx - mn, 1e-20);
-  for (let i = 0; i < n; i++) { const k = NB - 1 - Math.floor((depth[i] - mn) * sc); key[i] = k; cnt[k + 1]++; }
+  if (m.init) { pos = m.pos; smax = m.smax; n = m.n; return; }
+  const t0 = performance.now(), [fx, fy, fz] = m.fw, [rx, ry, rz] = m.rt, [ux, uy, uz] = m.dn, [cx, cy, cz] = m.cam, f = m.f, near = m.near, cull = m.cull;
+  const wh = m.W / 2 * 1.35 + 48, hh = m.H / 2 * 1.35 + 48;   // the cut is made with a view that is a few frames old, so the screen is widened
+  const depth = new Float32Array(n), bin = new Uint8Array(n), hist = new Uint32Array(130); let mn = Infinity, mx = -Infinity, vis = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = pos[3 * i] - cx, dy = pos[3 * i + 1] - cy, dz = pos[3 * i + 2] - cz, z = fx * dx + fy * dy + fz * dz;
+    depth[i] = z; let b = 1;
+    if (cull) {
+      const s = 3 * smax[i];
+      if (z < near) b = 0;                       // the shader drops these too
+      else {
+        const inv = f / z, x = rx * dx + ry * dy + rz * dz, y = ux * dx + uy * dy + uz * dz, rp = s * inv;
+        if (Math.abs(x) * inv - rp > wh || Math.abs(y) * inv - rp > hh) b = 0;      // outside the widened screen
+        else { const bk = Math.floor(Math.log2(rp + 1e-9) * 4) + 60; b = 1 + (bk < 0 ? 0 : bk > 126 ? 126 : bk); }   // importance: on-screen size, log scale
+      }
+    }
+    bin[i] = b; if (b) { vis++; hist[b]++; if (z < mn) mn = z; if (z > mx) mx = z; } }
+  let thr = 1, K = m.K;
+  if (cull && vis > K) { let cum = 0; for (let b = 127; b >= 1; b--) { cum += hist[b]; if (cum > K) { thr = Math.min(b + 1, 127); break; } } }   // keep the biggest-on-screen splats
+  let cnt0 = 0; for (let b = thr; b < 128; b++) cnt0 += hist[b];
+  const NB = 65536, cnt = new Uint32Array(NB + 1), key = new Uint16Array(n), idx = new Uint32Array(cnt0), sc = (NB - 1) / Math.max(mx - mn, 1e-20);
+  for (let i = 0; i < n; i++) if (bin[i] >= thr) { const k = NB - 1 - Math.floor((depth[i] - mn) * sc); key[i] = k; cnt[k + 1]++; }
   for (let k = 0; k < NB; k++) cnt[k + 1] += cnt[k];
-  for (let i = 0; i < n; i++) idx[cnt[key[i]]++] = i;
-  postMessage({id: m.id, fw: m.fw, idx, ms: performance.now() - t0}, [idx.buffer]); };`;
+  for (let i = 0; i < n; i++) if (bin[i] >= thr) idx[cnt[key[i]]++] = i;
+  postMessage({id: m.id, view: m.view, idx, vis, budgeted: thr > 1, settle: m.settle, ms: performance.now() - t0}, [idx.buffer]); };`;
+let CULL_TARGET_MS = 50;   // about 20 fps
+const cullOn = () => $('cullmode').value === 'auto' && $('sortmode').value === 'bg' && !!worker;
+function bgRequest(V, K, settle) {
+  const W = canvas.width, H = canvas.height, view = {fw: V.fw.slice(), cam: V.cam.slice(), f: V.f, W, H};
+  bgBusy = true; S.sentSettle = !!settle;
+  worker.postMessage({id: S.id, fw: view.fw, cam: view.cam, rt: [...V.rt], dn: [...V.dn], f: V.f, W, H, near: 0.05 * S.radius, cull: cullOn(), K: Math.round(K), settle: !!settle, view});
+}
 let worker = null, bgBusy = false, bgMs = 0, wurl = null;
 function initWorker() {
   if (worker) { worker.terminate(); worker = null; } bgBusy = false;
@@ -434,17 +460,26 @@ function initWorker() {
     worker = new Worker(wurl);
     worker.onerror = () => { worker = null; bgBusy = false; dirty = true; };   // fall back to the main thread
     worker.onmessage = e => { const m = e.data; bgBusy = false; if (!S || m.id !== S.id) return;
-      S.idx = m.idx; S.idxDirty = true; S.sortedFw = m.fw; bgMs = m.ms; dirty = true; };
-    const copy = S.pos.slice(); worker.postMessage({init: true, pos: copy, n: S.n}, [copy.buffer]);
+      S.idx = m.idx; S.m = m.idx.length; S.idxDirty = true; S.sortedFw = m.view.fw; S.sortedView = m.view; S.vis = m.vis; S.budgeted = m.budgeted; bgMs = m.ms; dirty = true;
+      // budget controller: while frames are being drawn continuously, steer the number of splats so that a frame takes about CULL_TARGET_MS
+      if (cullOn() && !m.settle && S.gap) { if (S.gap > CULL_TARGET_MS * 1.15) S.K = Math.max(30000, S.K * 0.85); else if (S.gap < CULL_TARGET_MS * 0.8) S.K = Math.min(S.n, S.K * 1.12); } };
+    const copy = S.pos.slice(), sm = S.smax.slice(); worker.postMessage({init: true, pos: copy, smax: sm, n: S.n}, [copy.buffer, sm.buffer]);
   } catch (err) { worker = null; }
 }
 function ensureSorted(V) {   // returns 'sorted' | 'skipped' | 'background'
   const mode = $('sortmode').value, exact = $('exact').checked;
   if (mode === 'always' || exact) { sortSplats(V, exact); S.sortedFw = V.fw.slice(); return 'sorted'; }
   const f = S.sortedFw, turned = !f || V.fw[0] * f[0] + V.fw[1] * f[1] + V.fw[2] * f[2] < SORT_TOL;
-  if (!turned) return 'skipped';
-  if (mode === 'smart' || !worker || !f) { sortSplats(V, false); S.sortedFw = V.fw.slice(); return 'sorted'; }   // the first order of a scene is made at once
-  if (!bgBusy) { bgBusy = true; worker.postMessage({id: S.id, fw: V.fw.slice(), cam: V.cam.slice()}); }
+  // with culling the chosen set also depends on where the camera is: ask again when it moved, zoomed or resized enough to matter
+  let stale = false;
+  if (cullOn() && f) { const w = S.sortedView;
+    if (!w) stale = true;
+    else { const zref = Math.max(Math.abs(V.fw[0] * (S.ctr[0] - V.cam[0]) + V.fw[1] * (S.ctr[1] - V.cam[1]) + V.fw[2] * (S.ctr[2] - V.cam[2])), 0.05 * S.radius);
+      const mv = Math.hypot(V.cam[0] - w.cam[0], V.cam[1] - w.cam[1], V.cam[2] - w.cam[2]) * V.f / zref;
+      stale = mv > 24 || Math.abs(Math.log(V.f / w.f)) > 0.06 || w.W !== canvas.width || w.H !== canvas.height; } }
+  if (!turned && !stale) return 'skipped';
+  if (mode === 'smart' || !worker || !f) { sortSplats(V, false); S.sortedFw = V.fw.slice(); S.sortedView = null; return 'sorted'; }   // the first order of a scene is made at once
+  if (!bgBusy) bgRequest(V, cullOn() ? S.K : S.n, false);
   return 'background';
 }
 function draw(V, W, H, fov, opts) {
@@ -456,7 +491,7 @@ function draw(V, W, H, fov, opts) {
   if (S.idxDirty !== false) { gl.bufferSubData(gl.ARRAY_BUFFER, 0, S.idx); S.idxDirty = false; }   // upload the order only when it changed, not on every frame
   gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
   gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, S.n);
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, S.m);
 }
 
 // ---- camera. Two modes share one orientation (fw, rt, dn): orbit (camera = target - dist*fw) and free-fly (camera = cam.pos).
@@ -687,6 +722,8 @@ function frame() {
     if (keys.has('KeyW')) add(Bs.fw, 1); if (keys.has('KeyS')) add(Bs.fw, -1); if (keys.has('KeyD')) add(Bs.rt, 1); if (keys.has('KeyA')) add(Bs.rt, -1);
     if (keys.has('KeyE')) add(Bs.dn, -1); if (keys.has('KeyQ')) add(Bs.dn, 1);
     for (let i = 0; i < 3; i++) cam.pos[i] += m[i] * sp; dirty = true; }
+  if (S && worker && !dirty && !bgBusy && S.budgeted && cullOn() && S.prevDraw && now - S.prevDraw > 500) {   // interaction stopped: redraw once with every visible splat
+    const Wc = canvas.width, Hc = canvas.height; bgRequest(viewFromBasis(curBasis(), fov, Math.max(Wc, Hc), zoom), S.n, true); }
   if (!S || !dirty) return; dirty = false; drawGizmo(curBasis());
   const dpr = Math.min(devicePixelRatio || 1, 2) * renderScale(), W = Math.max(16, Math.floor(canvas.clientWidth * dpr)), H = Math.max(16, Math.floor(canvas.clientHeight * dpr));
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
@@ -695,9 +732,10 @@ function frame() {
   const t0 = performance.now(); const sortHow = ensureSorted(V); const t1 = performance.now();
   present(V, W, H, uiOpts()); const t2 = performance.now();
   $('shl').hidden = !(S.sh1 || S.pal);
-  $('stats').textContent = `${S.n.toLocaleString()} splats${S.stride > 1 ? ` (1 of every ${S.stride} of ${S.nAll.toLocaleString()}; detail select)` : ''}${S.sh1 ? ' + SH1' : ''}${S.pal ? ` + SH palette (${S.palK} entries, degree ${S.palNc === 3 ? 1 : S.palNc === 8 ? 2 : 3})` : ''}${S.compact ? ` + compact (${S.posb}-bit pos, ${S.scb}-bit scale)` : ''}${S.sorted ? ' + sorted/deflated' : ''}, rotation ${S.bn}/${S.bn}/${S.bp}${S.dang ? ' dangent' : ''} (${2 * S.bn + S.bp} bits) | ${W}x${H} px | sort ${sortHow === 'background' || (worker && $('sortmode').value === 'bg') ? `${bgMs.toFixed(0)} ms in background, ${(t1 - t0).toFixed(1)} ms here` : `${(t1 - t0).toFixed(1)} ms${sortHow === 'skipped' ? ' (skipped)' : ''}`}, draw submit ${(t2 - t1).toFixed(1)} ms (CPU side; not GPU time)${S.gap ? `, a frame every ${S.gap.toFixed(0)} ms (${(1000 / S.gap).toFixed(0)} fps)` : ''} | file ${(S.packedBytes / 1e6).toFixed(1)} MB${S.how ? ' (' + S.how + ')' : ''}, GPU ${(S.bytes / 1e6).toFixed(1)} MB`;
+  $('stats').textContent = `${S.n.toLocaleString()} splats${S.stride > 1 ? ` (1 of every ${S.stride} of ${S.nAll.toLocaleString()}; detail select)` : ''}${S.sh1 ? ' + SH1' : ''}${S.pal ? ` + SH palette (${S.palK} entries, degree ${S.palNc === 3 ? 1 : S.palNc === 8 ? 2 : 3})` : ''}${S.compact ? ` + compact (${S.posb}-bit pos, ${S.scb}-bit scale)` : ''}${S.sorted ? ' + sorted/deflated' : ''}, rotation ${S.bn}/${S.bn}/${S.bp}${S.dang ? ' dangent' : ''} (${2 * S.bn + S.bp} bits) | ${W}x${H} px | ${S.m < S.n ? `drawing ${S.m.toLocaleString()} of ${S.n.toLocaleString()} | ` : ''}sort ${sortHow === 'background' || (worker && $('sortmode').value === 'bg') ? `${bgMs.toFixed(0)} ms in background, ${(t1 - t0).toFixed(1)} ms here` : `${(t1 - t0).toFixed(1)} ms${sortHow === 'skipped' ? ' (skipped)' : ''}`}, draw submit ${(t2 - t1).toFixed(1)} ms (CPU side; not GPU time)${S.gap ? `, a frame every ${S.gap.toFixed(0)} ms (${(1000 / S.gap).toFixed(0)} fps)` : ''} | file ${(S.packedBytes / 1e6).toFixed(1)} MB${S.how ? ' (' + S.how + ')' : ''}, GPU ${(S.bytes / 1e6).toFixed(1)} MB`;
 }
-$('sortmode').addEventListener('change', () => { if (S) S.sortedFw = null; dirty = true; $('sortmode').blur(); });
+$('cullmode').addEventListener('change', () => { if (S) { S.sortedFw = null; S.sortedView = null; S.K = S.n; } dirty = true; $('cullmode').blur(); });
+$('sortmode').addEventListener('change', () => { if (S) { S.sortedFw = null; S.sortedView = null; } dirty = true; $('sortmode').blur(); });
 ['fused', 'exact', 'sh', 'aa', 'edge'].forEach(id => $(id).addEventListener('change', () => dirty = true));
 async function loadBuffer(raw, how) {
   const srt = raw.byteLength >= 12 && (new Uint8Array(raw)[11] & 8) !== 0;
@@ -784,6 +822,7 @@ applyAspect(); requestAnimationFrame(frame);
 // test hook: render one Fibonacci view into a float framebuffer and return 8-bit RGB (rows top-down, rounded like splatrender)
 window.__sv = {
   resolveGitHubUrl,
+  setCullTarget: ms => { CULL_TARGET_MS = ms; },
   camState: () => ({zoom, mode: cam.mode, target: cam.target.slice(), pos: cam.pos.slice(), dist: cam.dist}),
   basis: () => JSON.parse(JSON.stringify(lockBox.checked ? basisFromAzEl(az, el) : B)),
   loadPK: ab => { const s = loadPK(ab); return {n: s.n, bn: s.bn, bp: s.bp, dang: s.dang, compact: s.compact}; },
