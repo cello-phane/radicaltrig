@@ -190,7 +190,8 @@ const canvas = $('c'), gl = canvas.getContext('webgl2', {antialias: false, alpha
 if (!gl) { $('stats').textContent = 'WebGL2 is not available'; throw new Error('no webgl2'); }
 gl.getExtension('EXT_color_buffer_float');
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (gpuTrying) noteGpuFail(gpuTrying);
-  const tries = +(sessionStorage.getItem('sv.reloads') || 0), url = loadedUrl;
+  let tries = 0; try { tries = +(sessionStorage.getItem('sv.reloads') || 0); } catch (e3) { tries = 99; }   // no session storage: cannot count reloads, so do not auto-reload
+  const url = loadedUrl;
   if (url && tries < 2 && gpuTrying) { try { sessionStorage.setItem('sv.reloads', String(tries + 1)); } catch (e2) {} $('stats').textContent = 'the GPU ran out of memory (scene about ' + Math.round(gpuTrying / 1e6) + ' MB); reloading with less detail…'; setTimeout(() => { const q = new URLSearchParams(location.search); q.set('src', url); location.search = q.toString(); }, 800); }
   else { $('stats').textContent = 'the GPU ran out of memory and dropped the WebGL context' + (gpuTrying ? ' (scene about ' + Math.round(gpuTrying / 1e6) + ' MB; that size is now remembered and the detail options above it are greyed out)' : '') + '. Reload the page, then choose the file again.'; }
   setPanel(true); });
@@ -295,7 +296,7 @@ function loadPK(ab, packedBytes, sorted, stride) {
   lastCount = {nAll, hasC: sh1 || pal};
   const wantStride = stride; stride = fitStride(nAll, wantStride, sh1 || pal);
   let note = '';
-  if (stride !== wantStride) { note = `detail raised to 1/${stride}: ${wantStride === 1 ? 'full' : '1/' + wantStride} needs about ${Math.round(estGpuBytes(nAll, wantStride, sh1 || pal) / 1e6)} MB of GPU memory, more than this device handled`; if ($('lod').value !== 'auto') $('lod').value = String(stride); }
+  if (stride !== wantStride) { note = `detail raised to 1/${stride}: ${wantStride === 1 ? 'full' : '1/' + wantStride} does not fit this device (needs about ${Math.round(estGpuBytes(nAll, wantStride, sh1 || pal) / 1e6)} MB and ${texRows(nAll, wantStride)} texture rows)`; if ($('lod').value !== 'auto') $('lod').value = String(stride); }
   gpuTrying = estGpuBytes(nAll, stride, sh1 || pal);
   const n = Math.ceil(nAll / stride), grow = Math.sqrt(stride);
   const W = 2048, H = Math.max(1, Math.ceil(n / W));
@@ -705,12 +706,15 @@ const GPU_KEY = 'sv.gpuFailBytes', DEFAULT_GPU_LIMIT = COARSE ? 200e6 : Infinity
 let failBytes = +storeGet(GPU_KEY) || 0, gpuTrying = 0, lastCount = null;
 const gpuLimit = () => failBytes ? Math.min(DEFAULT_GPU_LIMIT, failBytes - 1) : DEFAULT_GPU_LIMIT;
 const estGpuBytes = (nAll, stride, hasC) => { const n = Math.ceil(nAll / stride); return n * (hasC ? 48 : 32) + 4 * n; };
-function fitStride(nAll, want, hasC) { let s = want; while (s < 64 && estGpuBytes(nAll, s, hasC) > gpuLimit()) s *= 2; return s; }
+let MAXTEX = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048;   // the scene textures are 2048 wide, so this caps the splat count at 2048 x MAXTEX (8.4 M where a browser reports 4096)
+const texRows = (nAll, stride) => Math.ceil(Math.ceil(nAll / stride) / 2048);
+const tooBig = (nAll, stride, hasC) => estGpuBytes(nAll, stride, hasC) > gpuLimit() || texRows(nAll, stride) > MAXTEX;
+function fitStride(nAll, want, hasC) { let s = want; while (s < 64 && tooBig(nAll, s, hasC)) s *= 2; return s; }
 function noteGpuFail(bytes) { failBytes = Math.min(failBytes || Infinity, bytes); storeSet(GPU_KEY, String(failBytes)); }
 function updateLodOptions() {
   if (!lastCount) return;
   for (const o of $('lod').options) { if (o.value === 'auto') continue; o.dataset.label = o.dataset.label || o.textContent;
-    const big = estGpuBytes(lastCount.nAll, +o.value, lastCount.hasC) > gpuLimit(); o.disabled = big; o.textContent = big ? o.dataset.label + ' (too big for this GPU)' : o.dataset.label; } }
+    const big = tooBig(lastCount.nAll, +o.value, lastCount.hasC); o.disabled = big; o.textContent = big ? o.dataset.label + ' (too big for this GPU)' : o.dataset.label; } }
 function renderScale() { const v = $('rscale').value; return v === 'auto' ? (COARSE ? 0.5 : 1) : +v; }
 $('rscale').addEventListener('change', () => { dirty = true; $('rscale').blur(); });
 function setPanel(show) { $('hud').hidden = !show; gizmo.hidden = !show; const b = $('hudbtn'); b.textContent = show ? '\u{1F6E0} hide' : '\u{1F6E0} show'; b.setAttribute('aria-expanded', show); dirty = true; }
@@ -858,6 +862,7 @@ window.__sv = {
   camState: () => ({zoom, mode: cam.mode, target: cam.target.slice(), pos: cam.pos.slice(), dist: cam.dist}),
   basis: () => JSON.parse(JSON.stringify(lockBox.checked ? basisFromAzEl(az, el) : B)),
   loadPK: ab => { const s = loadPK(ab); return {n: s.n, bn: s.bn, bp: s.bp, dang: s.dang, compact: s.compact}; },
+  fitStride, setMaxTex: v => { MAXTEX = v; updateLodOptions(); },
   forgetGpuLimit: () => { failBytes = 0; storeSet(GPU_KEY, '0'); updateLodOptions(); }, gpuLimit,
   loadPKAsync: async ab => { const srt = (new Uint8Array(ab)[11] & 8) !== 0, s = loadPK(await expandSorted(ab), ab.byteLength, srt); return {n: s.n, bn: s.bn, bp: s.bp, dang: s.dang, compact: s.compact, sorted: s.sorted, bytes: s.packedBytes}; },
   renderU8(v, K, size, o) {   // the on-screen path (incl. the sharpen pass when o.sharp > 0): default 8-bit framebuffer
