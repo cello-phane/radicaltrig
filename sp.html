@@ -290,7 +290,7 @@ function loadPK(ab, packedBytes, sorted, stride) {
   // detail: keep every stride-th splat (the file is Morton sorted, so this thins the scene evenly) and grow the survivors by sqrt(stride) so surfaces stay covered
   const n = Math.ceil(nAll / stride), grow = Math.sqrt(stride);
   const W = 2048, H = Math.max(1, Math.ceil(n / W));
-  const A = new Uint32Array(W * H * 4), B = new Uint32Array(W * H * 4), C = (sh1 || pal) ? new Uint32Array(W * H * 4) : null, pos = new Float32Array(3 * n), smax = new Float32Array(n);
+  const A = new Uint32Array(W * H * 4), B = new Uint32Array(W * H * 4), C = (sh1 || pal) ? new Uint32Array(W * H * 4) : null, pos = new Float32Array(3 * n), smax = new Float32Array(n), wt = new Uint8Array(n);
   const pm = 2 ** posb - 1, sm = 2 ** scb - 1, f32 = new Float32Array(1);
   const r32 = v => { f32[0] = v; return f32[0]; };   // the C decoder returns float32, so round the same way
   for (let i = 0; i < n; i++) {
@@ -311,7 +311,7 @@ function loadPK(ab, packedBytes, sorted, stride) {
     pos[3 * i] = x; pos[3 * i + 1] = y; pos[3 * i + 2] = z;
     A[4 * i] = fbits(x); A[4 * i + 1] = fbits(y); A[4 * i + 2] = fbits(z);
     A[4 * i + 3] = (u8[o + oRgba] | (u8[o + oRgba + 1] << 8) | (u8[o + oRgba + 2] << 16) | (u8[o + oRgba + 3] << 24)) >>> 0;
-    smax[i] = Math.max(s0, s1, s2) * grow;
+    smax[i] = Math.max(s0, s1, s2) * grow; wt[i] = u8[o + oRgba + 3];
     B[4 * i] = fbits(s0 * grow); B[4 * i + 1] = fbits(s1 * grow); B[4 * i + 2] = fbits(s2 * grow);
     let code = 0; for (let k = 0; k < cb; k++) code += u8[o + oRot + k] * 2 ** (8 * k);
     B[4 * i + 3] = code >>> 0;
@@ -340,7 +340,7 @@ function loadPK(ab, packedBytes, sorted, stride) {
   for (let k = 0; k < 3; k++) { for (let i = 0; i < n; i++) tmp[i] = pos[3 * i + k]; tmp.sort(); ctr[k] = tmp[Math.floor(n / 2)]; }
   for (let i = 0; i < n; i++) tmp[i] = Math.hypot(pos[3 * i] - ctr[0], pos[3 * i + 1] - ctr[1], pos[3 * i + 2] - ctr[2]);
   tmp.sort(); const radius = tmp[Math.floor(0.97 * (n - 1))];
-  S = {id: ++sceneId, sortedFw: null, sortedView: null, smax, m: n, K: n, budgeted: false, n, nAll, stride, bn, bp, dang, cb, sh1, pal, palK, palNc, compact, posb, scb, pos, ctr, radius, depth: new Float32Array(n), idx: null, bytes: W * H * ((sh1 || pal) ? 48 : 32) + 4 * n + palBytes, packedBytes: packedBytes || ab.byteLength, sorted: !!sorted};
+  S = {id: ++sceneId, sortedFw: null, sortedView: null, smax, wt, m: n, K: n, budgeted: false, n, nAll, stride, bn, bp, dang, cb, sh1, pal, palK, palNc, compact, posb, scb, pos, ctr, radius, depth: new Float32Array(n), idx: null, bytes: W * H * ((sh1 || pal) ? 48 : 32) + 4 * n + palBytes, packedBytes: packedBytes || ab.byteLength, sorted: !!sorted};
   S.full = new Uint32Array(n); S.idx = S.full;
   initWorker();
   return S;
@@ -417,9 +417,9 @@ function sortSplatsInner(V, exact) {
 // 'smart': re-sort on the main thread only when fw has turned by more than SORT_TOL. 'bg': the same test, but the sort runs in a worker (positions copied once per scene)
 // and the order is swapped in when it arrives; drawing continues with the previous order meanwhile. 'always': every frame, as before.
 const SORT_TOL = Math.cos(0.3 * Math.PI / 180);
-const WORKER_SRC = `let pos = null, smax = null, n = 0;
+const WORKER_SRC = `let pos = null, smax = null, wt = null, n = 0, wl = new Float32Array(256); for (let a = 0; a < 256; a++) wl[a] = Math.sqrt((a + 1) / 256);
 onmessage = e => { const m = e.data;
-  if (m.init) { pos = m.pos; smax = m.smax; n = m.n; return; }
+  if (m.init) { pos = m.pos; smax = m.smax; wt = m.wt; n = m.n; return; }
   const t0 = performance.now(), [fx, fy, fz] = m.fw, [rx, ry, rz] = m.rt, [ux, uy, uz] = m.dn, [cx, cy, cz] = m.cam, f = m.f, near = m.near, cull = m.cull;
   const wh = m.W / 2 * 1.35 + 48, hh = m.H / 2 * 1.35 + 48;   // the cut is made with a view that is a few frames old, so the screen is widened
   const depth = new Float32Array(n), bin = new Uint8Array(n), hist = new Uint32Array(130); let mn = Infinity, mx = -Infinity, vis = 0;
@@ -436,9 +436,9 @@ onmessage = e => { const m = e.data;
     bin[i] = b; if (b) { vis++; if (z < mn) mn = z; if (z > mx) mx = z; } }
   hist[1] = vis;
   let thr = 1, K = m.K;
-  if (cull && vis > K) {   // over budget: rank the visible splats by projected size (a quarter-octave bucket read straight from the float's exponent bits)
+  if (cull && vis > K) {   // over budget: rank the visible splats by projected size times the square root of their opacity, i.e. by sqrt(area x alpha) (a quarter-octave bucket read straight from the float's exponent bits)
     const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer); hist[1] = 0;
-    for (let i = 0; i < n; i++) if (bin[i]) { f32[0] = 3 * smax[i] * f / Math.max(depth[i], near); const bk = (u32[0] >>> 21) - 448; const c = bk < 0 ? 0 : bk > 126 ? 126 : bk; bin[i] = 1 + c; hist[1 + c]++; }
+    for (let i = 0; i < n; i++) if (bin[i]) { f32[0] = 3 * smax[i] * wl[wt[i]] * f / Math.max(depth[i], near); const bk = (u32[0] >>> 21) - 448; const c = bk < 0 ? 0 : bk > 126 ? 126 : bk; bin[i] = 1 + c; hist[1 + c]++; }
     let cum = 0; for (let b = 127; b >= 1; b--) { cum += hist[b]; if (cum > K) { thr = Math.min(b + 1, 127); break; } } }   // keep the biggest-on-screen splats
   let cnt0 = 0; for (let b = thr; b < 128; b++) cnt0 += hist[b];
   const NB = 65536, cnt = new Uint32Array(NB + 1), key = new Uint16Array(n), idx = new Uint32Array(cnt0), sc = (NB - 1) / Math.max(mx - mn, 1e-20);
@@ -465,7 +465,7 @@ function initWorker() {
       S.idx = m.idx; S.m = m.idx.length; S.idxDirty = true; S.sortedFw = m.view.fw; S.sortedView = m.view; S.vis = m.vis; S.budgeted = m.budgeted; bgMs = m.ms; dirty = true;
       // budget controller: while frames are being drawn continuously, steer the number of splats so that a frame takes about CULL_TARGET_MS
       if (cullOn() && !m.settle && S.gap) { if (S.gap > CULL_TARGET_MS * 1.15) S.K = Math.max(30000, S.K * 0.85); else if (S.gap < CULL_TARGET_MS * 0.8) S.K = Math.min(S.n, S.K * 1.12); } };
-    const copy = S.pos.slice(), sm = S.smax.slice(); worker.postMessage({init: true, pos: copy, smax: sm, n: S.n}, [copy.buffer, sm.buffer]);
+    const copy = S.pos.slice(), sm = S.smax.slice(), wq = S.wt.slice(); worker.postMessage({init: true, pos: copy, smax: sm, wt: wq, n: S.n}, [copy.buffer, sm.buffer, wq.buffer]);
   } catch (err) { worker = null; }
 }
 function ensureSorted(V) {   // returns 'sorted' | 'skipped' | 'background'
