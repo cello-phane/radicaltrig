@@ -189,7 +189,11 @@ addEventListener('unhandledrejection', e => { const s = $('stats'); if (s) s.tex
 const canvas = $('c'), gl = canvas.getContext('webgl2', {antialias: false, alpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance'});   // no preserveDrawingBuffer: on a tile-based phone GPU it forces a copy of every frame
 if (!gl) { $('stats').textContent = 'WebGL2 is not available'; throw new Error('no webgl2'); }
 gl.getExtension('EXT_color_buffer_float');
-canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); $('stats').textContent = 'error: the GPU ran out of memory and dropped the WebGL context. Lower the detail (mobile detail select) or reload.'; setPanel(true); });
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (gpuTrying) noteGpuFail(gpuTrying);
+  const tries = +(sessionStorage.getItem('sv.reloads') || 0), url = loadedUrl;
+  if (url && tries < 2 && gpuTrying) { try { sessionStorage.setItem('sv.reloads', String(tries + 1)); } catch (e2) {} $('stats').textContent = 'the GPU ran out of memory (scene about ' + Math.round(gpuTrying / 1e6) + ' MB); reloading with less detail…'; setTimeout(() => { const q = new URLSearchParams(location.search); q.set('src', url); location.search = q.toString(); }, 800); }
+  else { $('stats').textContent = 'the GPU ran out of memory and dropped the WebGL context' + (gpuTrying ? ' (scene about ' + Math.round(gpuTrying / 1e6) + ' MB; that size is now remembered and the detail options above it are greyed out)' : '') + '. Reload the page, then choose the file again.'; }
+  setPanel(true); });
 { const dbg = gl.getExtension('WEBGL_debug_renderer_info'), name = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
   $('gpuinfo').textContent = `${name} | max texture ${gl.getParameter(gl.MAX_TEXTURE_SIZE)} | pixel ratio ${(devicePixelRatio || 1).toFixed(2)}`; }
 function shader(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -288,6 +292,11 @@ function loadPK(ab, packedBytes, sorted, stride) {
     if (ab.byteLength !== endRec + 8 + 2 * nAll + palK * 3 * palNc) throw new Error('size does not match header');
   } else if (ab.byteLength !== endRec) throw new Error('size does not match header');
   // detail: keep every stride-th splat (the file is Morton sorted, so this thins the scene evenly) and grow the survivors by sqrt(stride) so surfaces stay covered
+  lastCount = {nAll, hasC: sh1 || pal};
+  const wantStride = stride; stride = fitStride(nAll, wantStride, sh1 || pal);
+  let note = '';
+  if (stride !== wantStride) { note = `detail raised to 1/${stride}: ${wantStride === 1 ? 'full' : '1/' + wantStride} needs about ${Math.round(estGpuBytes(nAll, wantStride, sh1 || pal) / 1e6)} MB of GPU memory, more than this device handled`; if ($('lod').value !== 'auto') $('lod').value = String(stride); }
+  gpuTrying = estGpuBytes(nAll, stride, sh1 || pal);
   const n = Math.ceil(nAll / stride), grow = Math.sqrt(stride);
   const W = 2048, H = Math.max(1, Math.ceil(n / W));
   const A = new Uint32Array(W * H * 4), B = new Uint32Array(W * H * 4), C = (sh1 || pal) ? new Uint32Array(W * H * 4) : null, pos = new Float32Array(3 * n), smax = new Float32Array(n), wt = new Uint8Array(n);
@@ -320,7 +329,7 @@ function loadPK(ab, packedBytes, sorted, stride) {
   }
   const mk = (unit, data) => { gl.activeTexture(gl.TEXTURE0 + unit); const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, W, H, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, data); return t; };
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, W, H, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, data); if (gl.getError() === gl.OUT_OF_MEMORY) { const e = new Error('the GPU is out of memory'); e.oom = true; throw e; } return t; };
   mk(0, A); mk(1, B); if (sh1 || pal) mk(2, C);
   let palBytes = 0;
   if (pal) {   // palette texture: 64 entries per row, palNc texels per entry, one texel = the (r, g, b) coefficient j, int8
@@ -341,7 +350,7 @@ function loadPK(ab, packedBytes, sorted, stride) {
   for (let i = 0; i < n; i++) tmp[i] = Math.hypot(pos[3 * i] - ctr[0], pos[3 * i + 1] - ctr[1], pos[3 * i + 2] - ctr[2]);
   tmp.sort(); const radius = tmp[Math.floor(0.97 * (n - 1))];
   S = {id: ++sceneId, sortedFw: null, sortedView: null, smax, wt, m: n, K: n, budgeted: false, n, nAll, stride, bn, bp, dang, cb, sh1, pal, palK, palNc, compact, posb, scb, pos, ctr, radius, depth: new Float32Array(n), idx: null, bytes: W * H * ((sh1 || pal) ? 48 : 32) + 4 * n + palBytes, packedBytes: packedBytes || ab.byteLength, sorted: !!sorted};
-  S.full = new Uint32Array(n); S.idx = S.full;
+  S.note = note; S.full = new Uint32Array(n); S.idx = S.full; updateLodOptions();
   initWorker();
   return S;
 }
@@ -687,6 +696,21 @@ $('lod').addEventListener('change', () => { $('lod').blur();
   else if (lastFile) { $('stats').textContent = 'reloading at the new detail…'; lastFile.arrayBuffer().then(ab => loadBuffer(ab, 'local file')).catch(err => { $('stats').textContent = 'could not re-read the file (' + (err.message || err) + '): choose it again'; }); }
   else $('stats').textContent = 'detail applies when a scene loads'; });
 function detailStride() { const v = $('lod').value; return v === 'auto' ? (COARSE ? 4 : 1) : +v; }
+// ---- GPU budget. A scene costs about 32 B per splat in textures (48 B with SH) plus 4 B for the index buffer. The browser gives no way to ask how much
+// video memory is free, so the limit is a guess for phones (200 MB; the Galaxy S8 lost its WebGL context at 256 MB) and is lowered to whatever size has
+// been seen to fail on this device (remembered in localStorage). Detail options that would not fit are greyed out, and a scene that would not fit loads coarser.
+function storeGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function storeSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+const GPU_KEY = 'sv.gpuFailBytes', DEFAULT_GPU_LIMIT = COARSE ? 200e6 : Infinity;
+let failBytes = +storeGet(GPU_KEY) || 0, gpuTrying = 0, lastCount = null;
+const gpuLimit = () => failBytes ? Math.min(DEFAULT_GPU_LIMIT, failBytes - 1) : DEFAULT_GPU_LIMIT;
+const estGpuBytes = (nAll, stride, hasC) => { const n = Math.ceil(nAll / stride); return n * (hasC ? 48 : 32) + 4 * n; };
+function fitStride(nAll, want, hasC) { let s = want; while (s < 64 && estGpuBytes(nAll, s, hasC) > gpuLimit()) s *= 2; return s; }
+function noteGpuFail(bytes) { failBytes = Math.min(failBytes || Infinity, bytes); storeSet(GPU_KEY, String(failBytes)); }
+function updateLodOptions() {
+  if (!lastCount) return;
+  for (const o of $('lod').options) { if (o.value === 'auto') continue; o.dataset.label = o.dataset.label || o.textContent;
+    const big = estGpuBytes(lastCount.nAll, +o.value, lastCount.hasC) > gpuLimit(); o.disabled = big; o.textContent = big ? o.dataset.label + ' (too big for this GPU)' : o.dataset.label; } }
 function renderScale() { const v = $('rscale').value; return v === 'auto' ? (COARSE ? 0.5 : 1) : +v; }
 $('rscale').addEventListener('change', () => { dirty = true; $('rscale').blur(); });
 function setPanel(show) { $('hud').hidden = !show; gizmo.hidden = !show; const b = $('hudbtn'); b.textContent = show ? '\u{1F6E0} hide' : '\u{1F6E0} show'; b.setAttribute('aria-expanded', show); dirty = true; }
@@ -734,8 +758,9 @@ function frame() {
   const t0 = performance.now(); const sortHow = ensureSorted(V); const t1 = performance.now();
   present(V, W, H, uiOpts()); const t2 = performance.now();
   $('shl').hidden = !(S.sh1 || S.pal);
-  $('stats').textContent = `${S.n.toLocaleString()} splats${S.stride > 1 ? ` (1 of every ${S.stride} of ${S.nAll.toLocaleString()}; detail select)` : ''}${S.sh1 ? ' + SH1' : ''}${S.pal ? ` + SH palette (${S.palK} entries, degree ${S.palNc === 3 ? 1 : S.palNc === 8 ? 2 : 3})` : ''}${S.compact ? ` + compact (${S.posb}-bit pos, ${S.scb}-bit scale)` : ''}${S.sorted ? ' + sorted/deflated' : ''}, rotation ${S.bn}/${S.bn}/${S.bp}${S.dang ? ' dangent' : ''} (${2 * S.bn + S.bp} bits) | ${W}x${H} px | ${S.m < S.n ? `drawing ${S.m.toLocaleString()} of ${S.n.toLocaleString()} | ` : ''}sort ${sortHow === 'background' || (worker && $('sortmode').value === 'bg') ? `${bgMs.toFixed(0)} ms in background, ${(t1 - t0).toFixed(1)} ms here` : `${(t1 - t0).toFixed(1)} ms${sortHow === 'skipped' ? ' (skipped)' : ''}`}, draw submit ${(t2 - t1).toFixed(1)} ms (CPU side; not GPU time)${S.gap ? `, a frame every ${S.gap.toFixed(0)} ms (${(1000 / S.gap).toFixed(0)} fps)` : ''} | file ${(S.packedBytes / 1e6).toFixed(1)} MB${S.how ? ' (' + S.how + ')' : ''}, GPU ${(S.bytes / 1e6).toFixed(1)} MB`;
+  $('stats').textContent = `${S.n.toLocaleString()} splats${S.stride > 1 ? ` (1 of every ${S.stride} of ${S.nAll.toLocaleString()}; detail select)` : ''}${S.note ? ' [' + S.note + ']' : ''}${S.sh1 ? ' + SH1' : ''}${S.pal ? ` + SH palette (${S.palK} entries, degree ${S.palNc === 3 ? 1 : S.palNc === 8 ? 2 : 3})` : ''}${S.compact ? ` + compact (${S.posb}-bit pos, ${S.scb}-bit scale)` : ''}${S.sorted ? ' + sorted/deflated' : ''}, rotation ${S.bn}/${S.bn}/${S.bp}${S.dang ? ' dangent' : ''} (${2 * S.bn + S.bp} bits) | ${W}x${H} px | ${S.m < S.n ? `drawing ${S.m.toLocaleString()} of ${S.n.toLocaleString()} | ` : ''}sort ${sortHow === 'background' || (worker && $('sortmode').value === 'bg') ? `${bgMs.toFixed(0)} ms in background, ${(t1 - t0).toFixed(1)} ms here` : `${(t1 - t0).toFixed(1)} ms${sortHow === 'skipped' ? ' (skipped)' : ''}`}, draw submit ${(t2 - t1).toFixed(1)} ms (CPU side; not GPU time)${S.gap ? `, a frame every ${S.gap.toFixed(0)} ms (${(1000 / S.gap).toFixed(0)} fps)` : ''} | file ${(S.packedBytes / 1e6).toFixed(1)} MB${S.how ? ' (' + S.how + ')' : ''}, GPU ${(S.bytes / 1e6).toFixed(1)} MB`;
 }
+if (COARSE) { CULL_TARGET_MS = 33; $('cullfps').value = '33'; }   // phones start on the 'smooth' (30 fps) target
 $('cullfps').addEventListener('change', () => { CULL_TARGET_MS = +$('cullfps').value; dirty = true; $('cullfps').blur(); });
 $('cullmode').addEventListener('change', () => { $('cullfps').disabled = $('cullmode').value === 'off'; if (S) { S.sortedFw = null; S.sortedView = null; S.K = S.n; } dirty = true; $('cullmode').blur(); });
 $('sortmode').addEventListener('change', () => { if (S) { S.sortedFw = null; S.sortedView = null; } dirty = true; $('sortmode').blur(); });
@@ -743,7 +768,11 @@ $('sortmode').addEventListener('change', () => { if (S) { S.sortedFw = null; S.s
 async function loadBuffer(raw, how) {
   const srt = raw.byteLength >= 12 && (new Uint8Array(raw)[11] & 8) !== 0;
   if (srt) $('stats').textContent = 'inflating…';
-  const ab = await expandSorted(raw); const s = loadPK(ab, raw.byteLength, srt); s.how = how || ''; homeView();
+  const ab = await expandSorted(raw); let s;
+  try { s = loadPK(ab, raw.byteLength, srt); }
+  catch (err) { if (!err.oom) throw err; noteGpuFail(gpuTrying); updateLodOptions(); s = loadPK(ab, raw.byteLength, srt); }   // out of memory while uploading: remember the size, load coarser
+  s.how = how || ''; homeView();
+  setTimeout(() => { try { sessionStorage.removeItem('sv.reloads'); } catch (e) {} }, 8000);   // a load that survived 8 s ends the reload-on-context-loss count
 }
 let lastFile = null;   // the chosen File object (a handle, not a copy of the bytes): the detail select re-reads it
 $('file').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; lastFile = f;
@@ -829,6 +858,7 @@ window.__sv = {
   camState: () => ({zoom, mode: cam.mode, target: cam.target.slice(), pos: cam.pos.slice(), dist: cam.dist}),
   basis: () => JSON.parse(JSON.stringify(lockBox.checked ? basisFromAzEl(az, el) : B)),
   loadPK: ab => { const s = loadPK(ab); return {n: s.n, bn: s.bn, bp: s.bp, dang: s.dang, compact: s.compact}; },
+  forgetGpuLimit: () => { failBytes = 0; storeSet(GPU_KEY, '0'); updateLodOptions(); }, gpuLimit,
   loadPKAsync: async ab => { const srt = (new Uint8Array(ab)[11] & 8) !== 0, s = loadPK(await expandSorted(ab), ab.byteLength, srt); return {n: s.n, bn: s.bn, bp: s.bp, dang: s.dang, compact: s.compact, sorted: s.sorted, bytes: s.packedBytes}; },
   renderU8(v, K, size, o) {   // the on-screen path (incl. the sharpen pass when o.sharp > 0): default 8-bit framebuffer
     canvas.width = size; canvas.height = size; const V = viewFromDir(fibDir(v, K), 45, size); sortSplats(V, true);
