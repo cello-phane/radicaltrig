@@ -12,9 +12,11 @@
 ### Library & Demo
 [C/JS/GLSL source](radicaltrig.c) · [Details for implementation in code](https://cello-phane.github.io/radicaltrig/details.html)
 
-### GPU(shadertoy)  
-[2D demo](https://www.shadertoy.com/view/WXGfD3)  
-[3D demo](https://www.shadertoy.com/view/WXVXDR)   
+### Applications
+[2D](https://www.shadertoy.com/view/WXGfD3)  
+[3D](https://www.shadertoy.com/view/WXVXDR)   
+[Kinematics(Robotics)](https://cello-phane.github.io/radicaltrig/fkik.html)   
+[Gaussian Splats(3D)](https://cello-phane.github.io/radicaltrig/3dgs.html)   
 Graph:  
 [Geogebra](https://www.geogebra.org/calculator/kvnpt4f3)  
 [Periodic graph](https://www.desmos.com/calculator/gkellct2v2)   
