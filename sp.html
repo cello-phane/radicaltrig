@@ -44,12 +44,9 @@
 <button id="hudbtn" title="show or hide the control panel (key H)" aria-expanded="true">&#x1F6E0; hide</button>
 <button id="dockbtn" type="button" title="slide the toggles away to the right edge, or bring them back" aria-expanded="true">&#9656;</button>
 <div id="floats">
-<button class="fl" id="camf" type="button" title="camera: orbit (globe) or free-fly (eye); key V" aria-label="toggle orbit and free-fly">🌐</button>
+<button class="fl" id="camf" type="button" title="camera: orbit (globe) or free-fly (magnifier); key V" aria-label="toggle orbit and free-fly">🌐</button>
 <label class="fl" title="keep up axis (turntable)"><input type="checkbox" id="lock" checked>🧭</label>
 <label class="fl" title="freeze tilt: the scene only swivels about the up axis (needs keep up axis)"><input type="checkbox" id="freezet">⚓</label>
-<label class="fl" title="sharpen edges only"><input type="checkbox" id="edge" checked>🔍</label>
-<label class="fl" title="fused 2x3 projection"><input type="checkbox" id="fused" checked>🔗</label>
-<label style="display: none;"><input type="checkbox" id="exact" style="display: none;"> exact sort (slow)</label>
 <label class="fl" title="opacity compensation (AA)"><input type="checkbox" id="aa" checked>🔦</label>
 <label class="fl" id="shl" hidden title="view-dependent colour (SH)"><input type="checkbox" id="sh" checked>🧶</label></div>
 <div id="hud"><div><input type="file" id="file" accept=".splatpk"> <input type="text" id="url" placeholder="or a URL to a .splatpk" size="26" spellcheck="false"> <button id="loadurl" title="shift-click downloads again even if a copy is stored">load</button> <button id="loadDemourl" title="load the sample scene from the radicaltrig repository">load demo</button> <button id="reset" title="camera angle, zoom, target and field of view back to the start; locks are not touched">reset camera</button> <button id="defaults" title="opacity, blur, sharpen, AA and edge settings back to their defaults; camera and locks are not touched">reset render</button> <button id="resetlocks" title="up axis back to -Y, turntable on, tilt free; the view direction is kept">reset locks</button> <span class="dim">H hides this panel</span></div>
@@ -65,6 +62,7 @@
 <details id="dbg"><summary>🧪 debug &amp; device info</summary>
 <div id="stats"></div>
 <div class="dim" id="gpuinfo"></div>
+<div class="dim" id="gpulimit" hidden><span id="gpulimittxt"></span><button id="forgetgpu" type="button">forget</button></div>
 <div class="dim">orbit: drag = orbit, right-drag = pan, wheel = zoom. fly: drag = look, W A S D move, Q / E down / up, Shift x10, Alt x0.1, wheel = forward / back. V switches mode.</div></details></div>
 <div id="drop"></div>
 <script>
@@ -224,10 +222,15 @@ function reloadDone(text, label) {
   rlTimer = setTimeout(() => { rlTimer = 0; statusEl.classList.remove('rl', 'flash'); }, 6000);
   paintStatus(`\u21BB ${label || 'reloaded'}${why ? ' (' + why + ')' : ''}\n${text}`, 'ok'); flashStatus(); }
 const paintNow = () => Promise.race([new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))), new Promise(r => setTimeout(r, 120))]);   // let the browser draw a message before a long synchronous step
-addEventListener('error', e => { setStatus('error: ' + (e.message || e.error) + (e.lineno ? ' (line ' + e.lineno + ')' : ''), 'error'); });   // a phone has no console: show it on the page
+let fatalMsg = '';   // set when the page cannot run at all: the error event from the throw must not replace it
+addEventListener('error', e => { if (fatalMsg) return; setStatus('error: ' + (e.message || e.error) + (e.lineno ? ' (line ' + e.lineno + ')' : ''), 'error'); });   // a phone has no console: show it on the page
 addEventListener('unhandledrejection', e => { setStatus('error: ' + ((e.reason && e.reason.message) || e.reason), 'error'); });
 const canvas = $('c'), gl = canvas.getContext('webgl2', {antialias: false, alpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance'});   // no preserveDrawingBuffer: on a tile-based phone GPU it forces a copy of every frame
-if (!gl) { setStatus('WebGL2 is not available', 'error'); throw new Error('no webgl2'); }
+if (!gl) {
+  let after = false; try { after = +(sessionStorage.getItem('sv.reloads') || 0) > 0; } catch (e) {}
+  fatalMsg = 'WebGL2 is not available.' + (after ? ' The page had just reloaded itself after the GPU ran out of memory; Chrome usually switches WebGL off for the rest of the session after a GPU crash.' : ' If this came right after a crash, Chrome has probably switched WebGL off for the session.')
+    + ' Close other tabs, fully close and reopen the browser, then open the page again (chrome://gpu shows the WebGL state). The detail that crashed is remembered, so the next start uses a coarser one.';
+  setStatus(fatalMsg, 'error'); $('dbg').open = true; throw new Error('no webgl2'); }
 gl.getExtension('EXT_color_buffer_float');
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (gpuTrying) noteGpuFail(gpuTrying);
   let tries = 0; try { tries = +(sessionStorage.getItem('sv.reloads') || 0); } catch (e3) { tries = 99; }   // no session storage: cannot count reloads, so do not auto-reload
@@ -520,8 +523,8 @@ function initWorker() {
   } catch (err) { worker = null; }
 }
 function ensureSorted(V) {   // returns 'sorted' | 'skipped' | 'background'
-  const mode = $('sortmode').value, exact = $('exact').checked;
-  if (mode === 'always' || exact) { sortSplats(V, exact); S.sortedFw = V.fw.slice(); return 'sorted'; }
+  const mode = $('sortmode').value;   // the exact (slow) sort is not offered here; the test hooks still select it
+  if (mode === 'always') { sortSplats(V, false); S.sortedFw = V.fw.slice(); return 'sorted'; }
   const f = S.sortedFw, turned = !f || V.fw[0] * f[0] + V.fw[1] * f[1] + V.fw[2] * f[2] < SORT_TOL;
   // with culling the chosen set also depends on where the camera is: ask again when it moved, zoomed or resized enough to matter
   let stale = false;
@@ -591,7 +594,7 @@ function setMode(m) {
   if (m === cam.mode) return; const Bs = curBasis();
   if (m === 'fly') cam.pos = orbitPos(Bs);
   else { cam.dist = pivotDepth(Bs); cam.target = [cam.pos[0] + cam.dist * Bs.fw[0], cam.pos[1] + cam.dist * Bs.fw[1], cam.pos[2] + cam.dist * Bs.fw[2]]; }
-  cam.mode = m; $('cam').value = m; $('camic').textContent = $('camf').textContent = m === 'fly' ? '\u{1F441}' : '\u{1F310}'; dirty = true; }
+  cam.mode = m; $('cam').value = m; $('camic').textContent = $('camf').textContent = m === 'fly' ? '\u{1F50D}' : '\u{1F310}'; dirty = true; }
 const freezeBox = $('freezet'); function syncFreeze() { freezeBox.disabled = !lockBox.checked; dirty = true; }
 lockBox.addEventListener('change', () => { syncFreeze();
   if (lockBox.checked) [az, el] = azElFromFw(B.fw);
@@ -724,8 +727,8 @@ function present(V, W, H, opts) {   // to the screen: straight draw, or draw to 
 // ---- controls
 const RANGES = {fov: v => v.toFixed(0), opa: v => v.toFixed(2), dil: v => v.toFixed(2), sharp: v => v.toFixed(2), speed: v => v.toFixed(1)};
 for (const id in RANGES) { const upd = () => { $(id + 'v').textContent = RANGES[id](+$(id).value); }; $(id).addEventListener('input', () => { upd(); if (id === 'fov') fov = +$('fov').value; dirty = true; }); upd(); }
-const uiOpts = () => ({fused: $('fused').checked, sh: $('sh').checked, aa: $('aa').checked, dil: +$('dil').value, opa: +$('opa').value, sharp: +$('sharp').value, edge: $('edge').checked});
-$('defaults').addEventListener('click', () => { for (const [id, v] of [['opa', 1], ['dil', 0.3], ['sharp', 0]]) { $(id).value = v; $(id).dispatchEvent(new Event('input')); } $('aa').checked = true; $('edge').checked = true; dirty = true; });
+const uiOpts = () => ({fused: true, sh: $('sh').checked, aa: $('aa').checked, dil: +$('dil').value, opa: +$('opa').value, sharp: +$('sharp').value, edge: true});
+$('defaults').addEventListener('click', () => { for (const [id, v] of [['opa', 1], ['dil', 0.3], ['sharp', 0]]) { $(id).value = v; $(id).dispatchEvent(new Event('input')); } $('aa').checked = true; dirty = true; });
 // render scale: auto = full resolution with a mouse, half resolution on a touch screen (the pixel count and the blending behind it dominate the cost on a phone GPU)
 const COARSE = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 $('dockbtn').addEventListener('click', () => { const d = $('floats').classList.toggle('docked'); $('gizmo').classList.toggle('docked', d); $('dockbtn').innerHTML = d ? '&#9666;' : '&#9656;'; $('dockbtn').setAttribute('aria-expanded', !d); $('dockbtn').blur(); });
@@ -754,7 +757,16 @@ let MAXTEX = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048;   // the scene textur
 const texRows = (nAll, stride) => Math.ceil(Math.ceil(nAll / stride) / 2048);
 const tooBig = (nAll, stride, hasC) => estGpuBytes(nAll, stride, hasC) > gpuLimit() || texRows(nAll, stride) > MAXTEX;
 function fitStride(nAll, want, hasC) { let s = want; while (s < 64 && tooBig(nAll, s, hasC)) s *= 2; return s; }
-function noteGpuFail(bytes) { failBytes = Math.min(failBytes || Infinity, bytes); storeSet(GPU_KEY, String(failBytes)); }
+function noteGpuFail(bytes) { failBytes = Math.min(failBytes || Infinity, bytes); storeSet(GPU_KEY, String(failBytes)); showGpuLimit(); }
+function showGpuLimit() { const el = $('gpulimit'); el.hidden = !failBytes; if (failBytes) $('gpulimittxt').textContent = `remembered: this device ran out of GPU memory at about ${Math.round(failBytes / 1e6)} MB of scene, so the detail options that need that much are greyed out. `; }
+$('forgetgpu').addEventListener('click', () => { failBytes = 0; try { localStorage.removeItem(GPU_KEY); } catch (e) {} showGpuLimit(); updateLodOptions(); setStatus('GPU limit forgotten: all detail options are available again', 'ok'); });
+// A crashed tab gives no event, so a flag is kept while a scene is on screen and the page is visible. A normal close or reload (pagehide) and going to the background clear it;
+// if it is still there at the next start, the last session died with that scene on the GPU and its size is treated like a known failure.
+const INFLIGHT = 'sv.inflight';
+function clearInflight() { try { localStorage.removeItem(INFLIGHT); } catch (e) {} }
+function markInflight() { if (gpuTrying && !document.hidden) storeSet(INFLIGHT, String(gpuTrying)); }
+addEventListener('pagehide', clearInflight); document.addEventListener('visibilitychange', () => { if (document.hidden) clearInflight(); else markInflight(); });
+{ const died = +storeGet(INFLIGHT) || 0; if (died) { clearInflight(); noteGpuFail(died); } showGpuLimit(); }
 function updateLodOptions() {
   if (!lastCount) return;
   for (const o of $('lod').options) { if (o.value === 'auto') continue; o.dataset.label = o.dataset.label || o.textContent;
@@ -812,7 +824,7 @@ if (COARSE) { CULL_TARGET_MS = 33; $('cullfps').value = '33'; }   // phones star
 $('cullfps').addEventListener('change', () => { CULL_TARGET_MS = +$('cullfps').value; dirty = true; $('cullfps').blur(); });
 $('cullmode').addEventListener('change', () => { $('cullfps').disabled = $('cullmode').value === 'off'; if (S) { S.sortedFw = null; S.sortedView = null; S.K = S.n; } dirty = true; $('cullmode').blur(); });
 $('sortmode').addEventListener('change', () => { if (S) { S.sortedFw = null; S.sortedView = null; } dirty = true; $('sortmode').blur(); });
-['fused', 'exact', 'sh', 'aa', 'edge'].forEach(id => $(id).addEventListener('change', () => dirty = true));
+['sh', 'aa'].forEach(id => $(id).addEventListener('change', () => dirty = true));
 function sceneSummary(s) {   // short lines: the panel is narrow on a phone
   return [s.stride > 1 ? `${s.n.toLocaleString()} of ${s.nAll.toLocaleString()} splats (1/${s.stride} detail)` : `${s.n.toLocaleString()} splats (full detail)`,
     s.pal ? 'SH palette' : s.sh1 ? 'SH1' : '', `${(s.packedBytes / 1e6).toFixed(1)} MB file${s.how ? ' (' + s.how + ')' : ''}`, `about ${Math.round(s.bytes / 1e6)} MB on the GPU`, s.note || ''].filter(Boolean).join('\n');
@@ -832,6 +844,7 @@ async function loadBuffer(raw, how) {
   s.how = how || ''; homeView();
   const msg = sceneSummary(s);
   if (reloadOn) reloadDone(msg, 'reloaded'); else if (s.note) reloadDone(msg, 'adjusted to fit this device'); else setStatus('loaded\n' + msg, 'ok');
+  markInflight();
   setTimeout(() => { try { sessionStorage.removeItem('sv.reloads'); } catch (e) {} }, 8000);   // a load that survived 8 s ends the reload-on-context-loss count
 }
 let lastFile = null;   // the chosen File object (a handle, not a copy of the bytes): the detail select re-reads it
